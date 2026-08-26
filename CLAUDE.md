@@ -437,6 +437,23 @@ different state from "unattributable", and folding them into a quietly better nu
 metric for a reason no reader could see. Re-reporting the existing figures: ambiguous 53 → 39, with
 14 reclassified; the writeup's four figures have none, so their numbers were already honest.
 
+**Group a decomposition by crossing set before believing a chain's factors.**
+`Decomposition.by_crossings()` groups chains by *which matings they cross* and sums each group;
+`report("crossings")` prints it. This is a correctness affordance, not a convenience: **a single
+chain's factor list looks exactly like an explanation** — a product of recognisable quantities in
+the right shape — and is correct for that chain while not being what the person it runs through
+contributes. Where a mating chain passes through someone, one chain turns on their `e` and carries
+`V_E`, another turns on their `g` and carries `V_A`; only the group sum puts `V_P` in that slot,
+which is what the theory says. Reading one chain instead caused a real error downstream.
+
+A group's sum reports a product only when there honestly is one, and says which kind:
+`"aligned"` (members agree on every factor but one, so the sum is the common factors with that slot
+summed — an exact chain-ordered product), `"factored"` (`sp.factor` is a single product, but with no
+chain order to report), or `"none"` (report the sum, claim nothing). **Every product is verified
+against the sum before being returned**, because a plausible-looking factorisation that is wrong is
+precisely the failure this view exists to remove. A summed slot is parenthesised, for the same
+reason.
+
 **Two method notes, both learned the hard way, both likely to recur.**
 
 - **A mechanism cannot be both the escape hatch and one of the ordinary options it escapes from.**

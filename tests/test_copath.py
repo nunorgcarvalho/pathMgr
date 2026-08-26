@@ -827,3 +827,180 @@ def test_the_pedigree_declares_its_copaths_by_correlation():
     assert all(c.is_standardized for c in unrolled.model.copaths), (
         "the pedigree went back to writing mu by hand"
     )
+
+
+# ======================================================================================
+# decomposition by co-path crossing set (task-20260826-153111)
+# ======================================================================================
+def mating_chain_pedigree():
+    """``G``, ``S1``, ``S2`` mated in a row; ``p`` a child of (G,S1), ``j`` of (S1,S2), ``i`` of p.
+
+    The shape that caused a real error in the writeups project: a mating chain running *through*
+    ``S1``. The per-chain view shows one chain picking up ``V_E`` at ``S1`` and another ``V_A``;
+    neither is what ``S1`` contributes, and only their sum -- ``V_P`` -- is the statement the theory
+    makes.
+    """
+    from pathmgr.genetics import g_level_model
+    from pathmgr.genetics.pedigree import Pedigree
+
+    pedigree = Pedigree()
+    for who in ("G", "S1", "S2"):
+        pedigree.add(who, 0, role="founder")
+    pedigree.mate("G", "S1")
+    pedigree.mate("S1", "S2")
+    pedigree.add("p", 1, "G", "S1", role="child")
+    pedigree.add("j", 1, "S1", "S2", role="child")
+    pedigree.add("q", 1, role="outside partner")
+    pedigree.mate("p", "q")
+    pedigree.add("i", 2, "p", "q", role="child")
+    return g_level_model(pedigree)
+
+
+def test_group_sums_add_to_the_total():
+    """The cheap, strong invariant: grouping is a view, so it cannot change the answer."""
+    unrolled = mating_chain_pedigree()
+    decomposition = pm.WrightTracer(unrolled.model).trace("g_i", "g_j")
+    groups = decomposition.by_crossings()
+    assert groups
+    summed = sum((group.total for group in groups), sp.Integer(0))
+    assert sp.simplify(summed - decomposition.total) == 0
+    # ...and therefore agrees with the other engine
+    assert sp.simplify(summed - pm.RAMEngine(unrolled.model).cov("g_i", "g_j")) == 0
+
+
+def test_group_sums_add_to_the_total_on_a_collateral_pedigree():
+    from pathmgr.genetics import am_pedigree, g_level_model
+
+    pedigree = am_pedigree(1, children_per_couple=2, half_sib_at=0)
+    unrolled = g_level_model(pedigree)
+    children = sorted(pedigree.children_of(pedigree.couples[0]))
+    decomposition = pm.WrightTracer(unrolled.model).trace(
+        f"g_{children[0]}", f"g_{children[1]}"
+    )
+    groups = decomposition.by_crossings()
+    summed = sum((group.total for group in groups), sp.Integer(0))
+    assert sp.simplify(summed - decomposition.total) == 0
+
+
+def test_the_copath_free_chains_are_their_own_group():
+    unrolled = mating_chain_pedigree()
+    groups = pm.WrightTracer(unrolled.model).trace("g_i", "g_j").by_crossings()
+    empty = [group for group in groups if not group.crossings]
+    assert len(empty) == 1, "the co-path-free chains must appear as the empty-set group"
+    assert empty[0].label() == "(no co-path)"
+    assert groups[0] is empty[0], "groups should read from the co-path-free term outward"
+
+
+def test_a_person_passed_through_by_a_mating_chain_contributes_V_P():
+    """THE fact this whole view exists for, and the error it prevents.
+
+    Two chains cross both of ``S1``'s matings. One turns on ``e_S1`` and carries ``V_E``, the other
+    on ``g_S1`` and carries ``V_A``. Read singly, either looks like an explanation -- it is a
+    product of recognisable quantities in the right shape. Only the group sum puts
+    ``V_P = V_A + V_E`` in that slot, which is what the theory says.
+    """
+    unrolled = mating_chain_pedigree()
+    decomposition = pm.WrightTracer(unrolled.model).trace("g_i", "g_j")
+    V_A0, V_E, rho_y = unrolled.V_A0, unrolled.V_E, unrolled.rho_y
+    V_P = V_A0 + V_E
+    mu = rho_y / V_P
+
+    both = [
+        group
+        for group in decomposition.by_crossings()
+        if group.crossings == frozenset({"couple_G_S1", "couple_S1_S2"})
+    ]
+    assert len(both) == 1, "expected exactly one group crossing both of S1's matings"
+    group = both[0]
+    assert len(group.chains) == 2, [c.path_string() for c in group.chains]
+
+    # the two member chains individually carry V_E and V_A in that slot -- neither is the answer
+    slots = {
+        factor
+        for chain in group.chains
+        for factor in chain.factors
+        if factor in (V_E, V_A0)
+    }
+    assert {V_E, V_A0} <= slots, "expected one chain through e_S1 and one through g_S1"
+
+    # the SUM is the chain-ordered product with V_P in that slot
+    expected = sp.Rational(1, 2) ** 3 * V_A0 * mu * V_P * mu * V_A0
+    assert sp.simplify(group.total - expected) == 0, sp.factor(group.total)
+    # and it is reported as an exact chain-ordered product, not a guess
+    assert group.form == "aligned"
+    assert "(V_A0 + V_E)" in group.factor_string(), group.factor_string()
+
+
+def test_a_summed_slot_is_parenthesised():
+    """An unbracketed sum inside a '*'-joined product reads as something else entirely."""
+    unrolled = mating_chain_pedigree()
+    for group in pm.WrightTracer(unrolled.model).trace("g_i", "g_j").by_crossings():
+        text = group.factor_string()
+        if group.factors and any(isinstance(f, sp.Add) for f in group.factors):
+            assert "(" in text, text
+
+
+def test_a_group_that_does_not_factor_says_so_rather_than_guessing():
+    """The failure mode this task exists to remove: a plausible-looking product that is wrong."""
+    from pathmgr.core.tracing import _group_factors
+
+    model = pm.from_text(
+        """
+        positive: V_x, V_m, V_y
+        m ~ a*x
+        y ~ b*m + c*x
+        x ~~ V_x*x
+        m ~~ V_m*m
+        y ~~ V_y*y
+        """
+    )
+    # Cov[m, y]: three chains summing to V_m*b + V_x*a**2*b + V_x*a*c, which genuinely does not
+    # factor into a product -- unlike Cov[x, y] on the same model, whose sum IS V_x*(a*b + c) and is
+    # correctly reported as factored. The distinction is the point.
+    decomposition = pm.WrightTracer(model).trace("m", "y")
+    groups = decomposition.by_crossings()
+    assert len(groups) == 1 and not groups[0].crossings
+    group = groups[0]
+    assert group.form == "none", group.factor_string()
+    assert group.factors is None
+    assert not group.factored
+    # it reports the summed expression rather than a guess, and the report marks it.
+    # Compared as strings deliberately: re-sympifying builds symbols WITHOUT the model's
+    # assumptions, so the difference would not cancel -- the mismatch this project keeps hitting.
+    assert group.factor_string() == sp.sstr(group.total)
+    assert "does not factor" in decomposition.report("crossings")
+
+    # the same model, a different pair: this one does factor, and is reported as such
+    other = pm.WrightTracer(model).trace("x", "y").by_crossings()[0]
+    assert other.form == "factored" and other.factored
+
+
+def test_every_reported_product_actually_equals_its_group_sum():
+    """No group may report a factorisation that is not there -- checked over the battery."""
+    import battery
+
+    for name, model in battery.all_models().items():
+        names = list(model.names)
+        try:
+            decomposition = pm.WrightTracer(model).trace(names[0], names[-1])
+        except Exception:
+            continue
+        for group in decomposition.by_crossings():
+            if group.factors is None:
+                continue
+            product = sp.Integer(1)
+            for factor in group.factors:
+                product *= factor
+            assert sp.simplify(sp.expand(product) - group.total) == 0, (name, group.label())
+
+
+def test_the_grouped_report_exists_and_the_chain_report_is_unchanged():
+    unrolled = mating_chain_pedigree()
+    decomposition = pm.WrightTracer(unrolled.model).trace("g_i", "g_j")
+    assert str(decomposition) == decomposition.report("chains")
+    grouped = decomposition.report("crossings")
+    assert "by co-path crossing set" in grouped
+    assert "couple_G_S1 + couple_S1_S2" in grouped
+    assert grouped != str(decomposition)
+    with pytest.raises(ValueError, match="mode must be"):
+        decomposition.report("something else")

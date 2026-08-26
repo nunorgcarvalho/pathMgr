@@ -96,6 +96,7 @@ from .units import Units
 __all__ = [
     "Chain",
     "ChainLimitError",
+    "CrossingGroup",
     "Decomposition",
     "Segment",
     "UntraceableModelError",
@@ -382,6 +383,129 @@ class Chain:
         return f"{self.path_string()}   =  {sp.sstr(self.contribution)}"
 
 
+@dataclass(frozen=True)
+class CrossingGroup:
+    """The chains between two variables that cross the **same set of matings**, and their sum.
+
+    Why this level exists, and why it is a correctness affordance rather than a convenience:
+    **reading one chain's factors as though they explained the covariance is a mistake, and the
+    per-chain view invites it.** A single chain's factor list is a product of recognisable
+    quantities in the right shape, so it looks exactly like an explanation -- and it is correct
+    *for that chain* while not being what the person it passes through contributes.
+
+    The worked case. Where a mating chain runs through a person ``S1``, one chain turns around on
+    ``e_S1`` and picks up ``V_E``; another crosses the same two co-paths but turns on ``g_S1`` and
+    picks up ``V_A``. Neither is the answer. Their **sum** puts ``V_P = V_A + V_E`` in that slot,
+    which is the statement the theory makes -- a person passed through by a mating chain
+    contributes their phenotypic variance. That is visible only after grouping.
+
+    **When a group has an honest product form**, and this is the criterion:
+
+    - ``"aligned"`` -- the member chains agree on every factor but **one** slot. The group sum is
+      then the common factors with the alternatives in that slot summed, which is an exact
+      chain-ordered product. This is the case above: the only freedom at ``S1`` was
+      disturbance-versus-genetic-value, and those two sum to a variance.
+    - ``"factored"`` -- no chain-ordered form, but ``sp.factor`` of the sum is a single product. It
+      is reported without a chain order, because there is not one to report.
+    - ``"none"`` -- the sum does not factor into a product at all. Only the summed expression is
+      reported.
+
+    Every product is **verified against the sum before being returned**, so a group never reports a
+    factorisation that is not there -- which is the failure mode this whole view exists to remove.
+    """
+
+    #: the mating processes every chain in this group crosses. Empty for the co-path-free chains.
+    crossings: frozenset[str]
+    chains: tuple["Chain", ...]
+    #: the summed contribution of every chain in the group, expanded
+    total: sp.Expr
+    #: a product equal to :attr:`total`, or ``None`` when there honestly is not one
+    factors: tuple[sp.Expr, ...] | None
+    #: ``"aligned"`` | ``"factored"`` | ``"none"`` -- see the class docstring
+    form: str
+
+    @property
+    def factored(self) -> bool:
+        """True if this group's sum has a product form at all."""
+        return self.factors is not None
+
+    def factor_string(self, omit_unit: bool = True) -> str:
+        """``'1/2 * V_A * mu * V_P * mu * V_A'``, or the summed expression when it does not factor."""
+        if self.factors is None:
+            return sp.sstr(self.total)
+        shown = [f for f in self.factors if not (omit_unit and f == 1)]
+        if not shown:
+            return "1"
+        rendered = []
+        for factor in shown:
+            text = sp.sstr(factor)
+            # a merged slot is a SUM -- unbracketed inside a '*'-joined product it reads as
+            # something else entirely, which is the exact class of plausible-but-wrong output this
+            # whole view exists to prevent
+            if isinstance(factor, sp.Add):
+                text = f"({text})"
+            rendered.append(text)
+        return " * ".join(rendered)
+
+    def tex_factors(self, omit_unit: bool = True) -> str:
+        """The product as LaTeX, or the summed expression when it does not factor."""
+        if self.factors is None:
+            return sp.latex(self.total)
+        shown = [f for f in self.factors if not (omit_unit and f == 1)]
+        if not shown:
+            return "1"
+        rendered = []
+        for factor in shown:
+            text = sp.latex(factor)
+            if isinstance(factor, sp.Add) or (factor.is_number and factor < 0):
+                text = f"\\left({text}\\right)"
+            rendered.append(text)
+        return r" \cdot ".join(rendered)
+
+    def label(self) -> str:
+        """The crossing set as readable text."""
+        return " + ".join(sorted(self.crossings)) if self.crossings else "(no co-path)"
+
+    def __str__(self) -> str:
+        note = "" if self.factored else "   [does not factor]"
+        return f"{self.label()}  =  {self.factor_string()}{note}"
+
+
+def _group_factors(chains: tuple["Chain", ...], total: sp.Expr):
+    """A product equal to ``total``, and which kind it is. Never a guess -- see :class:`CrossingGroup`."""
+    lengths = {len(chain.factors) for chain in chains}
+    if len(lengths) == 1:
+        differing = [
+            index
+            for index in range(lengths.pop())
+            if len({chain.factors[index] for chain in chains}) > 1
+        ]
+        if len(differing) <= 1:
+            first = chains[0].factors
+            if not differing:
+                candidate = tuple(first)
+            else:
+                slot = differing[0]
+                merged = sp.expand(
+                    sum((chain.factors[slot] for chain in chains), sp.Integer(0))
+                )
+                candidate = tuple(
+                    merged if index == slot else factor
+                    for index, factor in enumerate(first)
+                )
+            product = sp.Integer(1)
+            for factor in candidate:
+                product *= factor
+            if sp.simplify(sp.expand(product) - total) == 0:
+                return candidate, "aligned"
+
+    factored = sp.factor(total)
+    if not isinstance(factored, sp.Add) and factored != 0:
+        parts = factored.args if isinstance(factored, sp.Mul) else (factored,)
+        return tuple(parts), "factored"
+    return None, "none"
+
+
 @dataclass
 class Decomposition:
     """The itemized chains between two variables, plus their total.
@@ -416,7 +540,78 @@ class Decomposition:
         """Only the chains that cross at least one co-path."""
         return tuple(c for c in self.chains if c.crosses_copaths)
 
+    def by_crossings(self) -> tuple[CrossingGroup, ...]:
+        """The chains grouped by **which matings they cross**, with each group's summed value.
+
+        The level at which the numbers mean what the theory says they mean -- see
+        :class:`CrossingGroup` for why the per-chain view misleads. Groups are keyed by the *set* of
+        crossed mating processes, so the direction a chain was traversed does not separate chains
+        that belong together, and the co-path-free chains appear as the empty-set group.
+
+        Ordered by number of crossings then alphabetically, so a report reads from the co-path-free
+        term outward.
+
+        >>> import pathmgr as pm
+        >>> m = pm.from_text("positive: V\\na ~~ V*a\\nb ~~ V*b\\na -- [rho]*b")
+        >>> groups = pm.WrightTracer(m).trace("a", "b").by_crossings()
+        >>> [(g.label(), g.factor_string()) for g in groups]
+        [('a--b', 'V * rho/V * V')]
+        """
+        buckets: dict[frozenset, list[Chain]] = {}
+        for chain in self.sorted_chains():
+            buckets.setdefault(frozenset(chain.copath_processes), []).append(chain)
+        groups = []
+        for crossings, chains in buckets.items():
+            total = sp.expand(sum((c.contribution for c in chains), sp.Integer(0)))
+            factors, form = _group_factors(tuple(chains), total)
+            groups.append(
+                CrossingGroup(
+                    crossings=crossings,
+                    chains=tuple(chains),
+                    total=total,
+                    factors=factors,
+                    form=form,
+                )
+            )
+        return tuple(sorted(groups, key=lambda g: (len(g.crossings), sorted(g.crossings))))
+
+    def report(self, mode: str = "chains") -> str:
+        """The decomposition as text. ``mode`` is ``"chains"`` or ``"crossings"``.
+
+        ``"chains"`` is what ``str()`` gives and what this always did: one line per chain. The
+        grouped view is the one to reach for when a chain's factors are about to be read as an
+        explanation -- it is the level where a person passed through by a mating chain shows up as
+        contributing ``V_P`` rather than as two chains contributing ``V_E`` and ``V_A``.
+        """
+        if mode == "chains":
+            return self._chain_report()
+        if mode != "crossings":
+            raise ValueError(f"mode must be 'chains' or 'crossings', got {mode!r}")
+        groups = self.by_crossings()
+        header = (
+            f"Cov[{self.x}, {self.y}]  by co-path crossing set "
+            f"({len(groups)} group{'s' if len(groups) != 1 else ''}, "
+            f"{len(self.chains)} chains, {self.units})"
+        )
+        if not groups:
+            return header + "\n  (no chains -- the covariance is 0)\n  total = 0"
+        rows = [
+            (group.label(), group.factor_string(), len(group.chains), group.factored)
+            for group in groups
+        ]
+        width = max(len(row[0]) for row in rows)
+        lines = [header]
+        for label, factors, count, factored in rows:
+            note = "" if factored else "   [sum does not factor]"
+            plural = "s" if count != 1 else ""
+            lines.append(f"  {label:<{width}}  =  {factors}{note}   ({count} chain{plural})")
+        lines.append(f"  {'total':<{width}}  =  {sp.sstr(sp.factor(self.total))}")
+        return "\n".join(lines)
+
     def __str__(self) -> str:
+        return self._chain_report()
+
+    def _chain_report(self) -> str:
         header = f"Cov[{self.x}, {self.y}]  ({len(self.chains)} chain"
         header += "s" if len(self.chains) != 1 else ""
         crossing = len(self.copath_chains())
