@@ -60,6 +60,7 @@ rather than a correction to an error in it, of size ``O(rho_y V_A^2 / M)`` -- no
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import sympy as sp
@@ -204,6 +205,95 @@ class Pedigree:
         if set(self.partners_of(a)) & set(self.partners_of(b)):
             return "co-parents-in-law"
         return "unrelated"
+
+    # -- graph distances, for the path framework of relative_covariance.tex 2.3 ---------
+    #
+    # The pedigree read as two graphs over the same nodes: the **mating graph** of undirected
+    # mating edges, and the **meiosis graph** of directed parent-to-offspring edges. A path
+    # between two relatives alternates chains drawn from one and then the other, and these two
+    # distances are what the closed-form covariance is a function of.
+    def mating_chain(self, a: str, b: str) -> tuple[str, ...]:
+        """The mating chain ``M(a, b)``: the path of matings joining ``a`` to ``b``.
+
+        Returned as the ordered list of individuals from ``a`` to ``b`` inclusive, or ``()`` when
+        no sequence of matings connects them. ``(a,)`` for ``a == b``.
+
+        Breadth-first, so this is the *shortest* such path. Under the writeup's
+        ``No-mating-loops`` assumption -- the mating graph is a forest -- it is also the only one,
+        which is what makes the mating chain well defined; :meth:`has_mating_loop` is how a
+        caller checks that assumption actually holds for a given pedigree rather than trusting it.
+        """
+        for who in (a, b):
+            if who not in self.individuals:
+                raise KeyError(f"unknown individual {who!r}")
+        if a == b:
+            return (a,)
+        previous: dict[str, str] = {a: a}
+        queue = [a]
+        while queue:
+            current = queue.pop(0)
+            for partner in self.partners_of(current):
+                if partner in previous:
+                    continue
+                previous[partner] = current
+                if partner == b:
+                    chain = [b]
+                    while chain[-1] != a:
+                        chain.append(previous[chain[-1]])
+                    return tuple(reversed(chain))
+                queue.append(partner)
+        return ()
+
+    def mating_distance(self, a: str, b: str) -> float:
+        """``N_mu(a, b)``: matings crossed getting from ``a`` to ``b``. ``eq:mating-dist``.
+
+        ``0`` for an individual with itself, ``1`` for a mated pair, and ``math.inf`` when the two
+        lie in different trees of the mating graph -- meaning no chain of matings connects them at
+        all, which is a *finite* covariance of zero along this route, not a large one.
+        """
+        chain = self.mating_chain(a, b)
+        return len(chain) - 1 if chain else math.inf
+
+    def lineal_distance(self, a: str, b: str) -> float:
+        """``N_lin(a, b)``: meioses separating two lineal relatives. ``eq:lineal-dist``.
+
+        ``math.inf`` unless one is an ancestor of the other. For lineal relatives under
+        ``Discrete-generations`` the meiosis count is just the generation gap, so that is what is
+        returned -- but only *after* confirming an ancestral relation, since the generation gap by
+        itself says nothing: two unrelated people three generations apart are not lineal relatives.
+        """
+        for who in (a, b):
+            if who not in self.individuals:
+                raise KeyError(f"unknown individual {who!r}")
+        if a == b:
+            return 0
+        if b in self.ancestors_of(a) or a in self.ancestors_of(b):
+            return abs(self.individuals[a].generation - self.individuals[b].generation)
+        return math.inf
+
+    def has_mating_loop(self) -> bool:
+        """Does the mating graph contain a cycle? The negation of ``No-mating-loops``.
+
+        A cycle makes the mating chain between two individuals non-unique, so the closed forms of
+        section 2.3 stop being well defined. It also breaks the engine's co-path handling in a
+        different way -- see the sequential-rank-one warning in ``core/tracing.py`` -- so it is
+        worth being able to ask. Counted by components: a forest has one fewer edge than node per
+        connected component, so any excess edge is a cycle.
+        """
+        parent: dict[str, str] = {k: k for k in self.individuals}
+
+        def find(who: str) -> str:
+            while parent[who] != who:
+                parent[who] = parent[parent[who]]
+                who = parent[who]
+            return who
+
+        for couple in self.couples:
+            root_m, root_p = find(couple.maternal), find(couple.paternal)
+            if root_m == root_p:
+                return True
+            parent[root_m] = root_p
+        return False
 
     def generation_order(self, t: int) -> tuple[str, ...]:
         """Individuals of generation ``t``, ordered for drawing. Deterministic.

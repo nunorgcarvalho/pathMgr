@@ -54,7 +54,11 @@ src/pathmgr/
   genetics/             the genetics layer, built on core
     alleles.py          the allele-level transmission motif ← allele_motif
     pedigree.py         pedigree scaffolding + the g-level unroller ← am_pedigree, g_level_model
+                        also the graph distances N_mu / N_lin the path framework is a function of
     am.py               AM dynamics + the equilibrium fixed point ← AMDynamics, equilibrium
+    relatives.py        covariance between relatives AT equilibrium ← RelativeOracle
+                        the STATIONARY model; a different object from pedigree.py's unroller
+    closed_forms.py     the writeup's own closed forms, hand-transcribed, engine-free BY DESIGN
 tests/
   conftest.py                 shared helpers: ram_sigma wrapper, canonical() comparison
   battery.py                  THE shared model battery — add models here
@@ -71,6 +75,7 @@ tests/
   test_am_dynamics.py         trajectories, equilibrium, convergence; tested at V_P(0) != 1
   test_relative_covariance_section1.py   Section 1 derived by the engine
   test_am_lineage.py          the directed AM encoding: lineal result, equilibrium, mate corr
+  test_relative_covariance_section23.py  section 2.3: 16 relationship classes, engine vs closed form
   test_notebook.py            re-executes the notebook; skips without nbconvert
   fixtures/
     am_equilibrium_handwritten.pmg   superseded encoding, kept as a regression fixture
@@ -322,6 +327,47 @@ same co-path, adding `rho_y^3 V_P + rho_y^5 V_P + ...` on a single mated pair
 nobody "simplifies" the enumeration into a matrix inverse later. Restricted to distinct
 co-paths the sum is a simple-walk enumeration, which has no closed form in general — hence
 `CoPathLimitError` rather than a silent truncation.
+
+## Covariance between relatives at equilibrium (section 2.3)
+
+`genetics/relatives.py` answers "what is Cov[g_A, g_B] for this pair in this pedigree" exactly and
+symbolically, at assortative-mating equilibrium. `RelativeOracle(pedigree)` is the notebook-facing
+entry point; `RELATIONSHIP_CLASSES` is the table of 16 named classes as data.
+
+**It is a stationary model, and that is why it is not `g_level_model`.** Section 2.3 works at
+equilibrium and drops the `(eq)` superscript, so `V_A` is one symbol rather than one per
+generation, every founder carries `V_A` whatever generation they marry in at, and
+`V_K = V_A(1 - rho_g)/2`. `g_level_model` unrolls forward from a randomly mating base and grows
+`V_A`; `((1 + rho_g)/2)^d` is **false** there, as [pedigree.py](src/pathmgr/genetics/pedigree.py)'s
+own docstring warns. The two agree exactly at the fixed point, which is the sense in which this
+model is that one's limit. Nothing asserts stationarity -- `Var[g] = V_A` comes back out of the
+engine for every individual, founders and descendants alike, and that is what earns the name.
+
+**`closed_forms.py` must never import the engine.** It is a hand transcription of the writeup's
+algebra, and comparing it against the oracle is worth something only while the two sides are
+independent. If one ever calls the other, the tests still pass and stop checking anything. When
+they disagree, the engine is the oracle and the transcription is the suspect.
+
+**Co-paths here are declared by `correlation=rho_y`, not by a raw `mu`.** The writeup's own
+`make_figures.py` writes `mu = rho_y/(V_A+V_E)` by hand and is correct to, *because at equilibrium
+every `V_Y` is the same expression*. That is a property of equilibrium, not of the builder, and the
+builder walks an arbitrary pedigree -- so the declared form is kept deliberately. Do not
+"simplify" it back.
+
+**`eq:chain-weight` (the binomial sum) is authoritative over `eq:chain-weight-cases`.** The two
+diverge at exactly one configuration, `N_mu = 1, N_o = 1`, which the writeup's script excludes as
+"a meiosis absorbed into a lineal chain". `chain_weight_cases` raises there rather than returning
+the branch's value, because a silent wrong answer in that corner would read as a finding about the
+engine. No row of the class table is affected either way.
+
+**Nothing caps the number of mating chains on a path** -- "spouses of sibs" uses three, and a test
+exists whose job is to fail if a ceiling is ever reintroduced. A cap belongs in a simulator's path
+search, never in the symbolic oracle.
+
+**`at()` polices `V_Y = V_A + V_E` but deliberately not `rho_g = rho_y h^2`.** The first is an
+identity of the model (GE-indep makes `Cov[g,e]` zero), so a measured `V_Y` that misses it is
+carrying contamination worth raising on. The second is the relation whose realized departure the
+comparison against simulation exists to *measure*, so enforcing it would defeat the purpose.
 
 ## Rendering
 
