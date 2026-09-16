@@ -1,0 +1,46 @@
+\definecolor{pmCB03A2E}{HTML}{B03A2E}
+\begin{tikzpicture}[
+  every node/.style={font=\small},
+  pmObserved/.style={draw=black, fill=white, rectangle, inner sep=0.06cm, minimum width=0.38cm, minimum height=0.34cm},
+  pmLatent/.style={draw=black, fill=white, ellipse, inner xsep=0.07cm, inner ysep=0.13cm, minimum width=0.38cm, minimum height=0.34cm},
+  pmDirected/.style={-{Stealth[length=2mm]}, line width=0.7pt},
+  pmBidirected/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, line width=0.7pt},
+  pmCopath/.style={line width=1.6pt},
+  pmLabel/.style={midway, fill=white, inner sep=1pt},
+]
+  \node[pmLatent] (g_p0) at (-4.600,1.700) {$g_{p0}$};
+  \node[pmLatent] (e_p0) at (-3.250,1.700) {$e_{p0}$};
+  \node[pmObserved] (y_p0) at (-4.600,0.000) {$y_{p0}$};
+  \node[pmLatent] (g_p1) at (0.000,1.700) {$g_{p1}$};
+  \node[pmLatent] (e_p1) at (1.350,1.700) {$e_{p1}$};
+  \node[pmObserved] (y_p1) at (0.000,0.000) {$y_{p1}$};
+  \node[pmLatent] (g_p2) at (4.600,1.700) {$g_{p2}$};
+  \node[pmLatent] (e_p2) at (5.950,1.700) {$e_{p2}$};
+  \node[pmObserved] (y_p2) at (4.600,0.000) {$y_{p2}$};
+  \node[pmLatent] (g_c0) at (-2.300,-3.800) {$g_{c0}$};
+  \node[pmLatent] (e_c0) at (-0.950,-3.800) {$e_{c0}$};
+  \node[pmObserved] (y_c0) at (-2.300,-5.500) {$y_{c0}$};
+  \node[pmLatent] (s_c0) at (-3.650,-3.800) {$g^{\perp}_{c0}$};
+  \node[pmLatent] (g_c1) at (2.300,-3.800) {$g_{c1}$};
+  \node[pmLatent] (e_c1) at (3.650,-3.800) {$e_{c1}$};
+  \node[pmObserved] (y_c1) at (2.300,-5.500) {$y_{c1}$};
+  \node[pmLatent] (s_c1) at (0.950,-3.800) {$g^{\perp}_{c1}$};
+  \draw[pmDirected, draw=black] (g_p0) -- (y_p0);
+  \draw[pmDirected, draw=black] (e_p0) -- (y_p0);
+  \draw[pmDirected, draw=black] (g_p1) -- (y_p1);
+  \draw[pmDirected, draw=black] (e_p1) -- (y_p1);
+  \draw[pmDirected, draw=black] (g_p2) -- (y_p2);
+  \draw[pmDirected, draw=black] (e_p2) -- (y_p2);
+  \draw[pmDirected, draw=black] (g_c0) -- (y_c0);
+  \draw[pmDirected, draw=black] (e_c0) -- (y_c0);
+  \draw[pmDirected, draw=black] (g_p0) -- node[pmLabel] {$\frac{1}{2}$} (g_c0);
+  \draw[pmDirected, draw=black] (g_p1) -- node[pmLabel] {$\frac{1}{2}$} (g_c0);
+  \draw[pmDirected, draw=black] (s_c0) -- (g_c0);
+  \draw[pmDirected, draw=black] (g_c1) -- (y_c1);
+  \draw[pmDirected, draw=black] (e_c1) -- (y_c1);
+  \draw[pmDirected, draw=black] (g_p1) -- node[pmLabel] {$\frac{1}{2}$} (g_c1);
+  \draw[pmDirected, draw=black] (g_p2) -- node[pmLabel] {$\frac{1}{2}$} (g_c1);
+  \draw[pmDirected, draw=black] (s_c1) -- (g_c1);
+  \draw[pmCopath, draw=pmCB03A2E] (y_p0) -- node[pmLabel] {$\left[\rho_{y}\right]$} (y_p1);
+  \draw[pmCopath, draw=pmCB03A2E] (y_p1) -- node[pmLabel] {$\left[\rho_{y}\right]$} (y_p2);
+\end{tikzpicture}

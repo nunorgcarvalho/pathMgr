@@ -1,0 +1,52 @@
+\definecolor{pmCB03A2E}{HTML}{B03A2E}
+\begin{tikzpicture}[
+  every node/.style={font=\small},
+  pmObserved/.style={draw=black, fill=white, rectangle, inner sep=0.06cm, minimum width=0.38cm, minimum height=0.34cm},
+  pmLatent/.style={draw=black, fill=white, ellipse, inner xsep=0.07cm, inner ysep=0.13cm, minimum width=0.38cm, minimum height=0.34cm},
+  pmDirected/.style={-{Stealth[length=2mm]}, line width=0.7pt},
+  pmBidirected/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, line width=0.7pt},
+  pmCopath/.style={line width=1.6pt},
+  pmLabel/.style={midway, fill=white, inner sep=1pt},
+]
+  \node[pmLatent] (g_m) at (-2.300,1.700) {$g_{m}$};
+  \node[pmLatent] (e_m) at (-0.950,1.700) {$e_{m}$};
+  \node[pmObserved] (y_m) at (-2.300,0.000) {$y_{m}$};
+  \node[pmLatent] (g_p) at (2.300,1.700) {$g_{p}$};
+  \node[pmLatent] (e_p) at (3.650,1.700) {$e_{p}$};
+  \node[pmObserved] (y_p) at (2.300,0.000) {$y_{p}$};
+  \node[pmLatent] (g_a) at (-6.900,-3.800) {$g_{a}$};
+  \node[pmLatent] (e_a) at (-5.550,-3.800) {$e_{a}$};
+  \node[pmObserved] (y_a) at (-6.900,-5.500) {$y_{a}$};
+  \node[pmLatent] (s_a) at (-8.250,-3.800) {$g^{\perp}_{a}$};
+  \node[pmLatent] (g_b) at (2.300,-3.800) {$g_{b}$};
+  \node[pmLatent] (e_b) at (3.650,-3.800) {$e_{b}$};
+  \node[pmObserved] (y_b) at (2.300,-5.500) {$y_{b}$};
+  \node[pmLatent] (s_b) at (0.950,-3.800) {$g^{\perp}_{b}$};
+  \node[pmLatent] (g_ax) at (-2.300,-3.800) {$g_{ax}$};
+  \node[pmLatent] (e_ax) at (-0.950,-3.800) {$e_{ax}$};
+  \node[pmObserved] (y_ax) at (-2.300,-5.500) {$y_{ax}$};
+  \node[pmLatent] (g_bx) at (6.900,-3.800) {$g_{bx}$};
+  \node[pmLatent] (e_bx) at (8.250,-3.800) {$e_{bx}$};
+  \node[pmObserved] (y_bx) at (6.900,-5.500) {$y_{bx}$};
+  \draw[pmDirected, draw=black] (g_m) -- (y_m);
+  \draw[pmDirected, draw=black] (e_m) -- (y_m);
+  \draw[pmDirected, draw=black] (g_p) -- (y_p);
+  \draw[pmDirected, draw=black] (e_p) -- (y_p);
+  \draw[pmDirected, draw=black] (g_a) -- (y_a);
+  \draw[pmDirected, draw=black] (e_a) -- (y_a);
+  \draw[pmDirected, draw=black] (g_m) -- node[pmLabel] {$\frac{1}{2}$} (g_a);
+  \draw[pmDirected, draw=black] (g_p) -- node[pmLabel] {$\frac{1}{2}$} (g_a);
+  \draw[pmDirected, draw=black] (s_a) -- (g_a);
+  \draw[pmDirected, draw=black] (g_b) -- (y_b);
+  \draw[pmDirected, draw=black] (e_b) -- (y_b);
+  \draw[pmDirected, draw=black] (g_m) -- node[pmLabel] {$\frac{1}{2}$} (g_b);
+  \draw[pmDirected, draw=black] (g_p) to[bend left=26] node[pmLabel] {$\frac{1}{2}$} (g_b);
+  \draw[pmDirected, draw=black] (s_b) -- (g_b);
+  \draw[pmDirected, draw=black] (g_ax) -- (y_ax);
+  \draw[pmDirected, draw=black] (e_ax) -- (y_ax);
+  \draw[pmDirected, draw=black] (g_bx) -- (y_bx);
+  \draw[pmDirected, draw=black] (e_bx) -- (y_bx);
+  \draw[pmCopath, draw=pmCB03A2E] (y_m) -- node[pmLabel, xshift=0.000cm, yshift=-0.220cm] {$\left[\rho_{y}\right]$} (y_p);
+  \draw[pmCopath, draw=pmCB03A2E] (y_a) -- node[pmLabel] {$\left[\rho_{y}\right]$} (y_ax);
+  \draw[pmCopath, draw=pmCB03A2E] (y_b) -- node[pmLabel] {$\left[\rho_{y}\right]$} (y_bx);
+\end{tikzpicture}

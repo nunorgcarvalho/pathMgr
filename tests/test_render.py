@@ -669,6 +669,247 @@ def test_the_layout_does_most_of_the_work_and_routing_only_mops_up():
         )
 
 
+# ======================================================================================
+# the section-2.3 relationship-class figures (task-20260916-031057)
+# ======================================================================================
+def _class_figures():
+    """The figures ``examples/make_figures.py`` emits for the relationship classes.
+
+    Imported from the example script rather than rebuilt here, so these tests check the figures
+    that are actually produced. A second construction would let the script regress while the
+    tests stayed green -- which is the same tautology trap
+    ``test_closed_forms_never_imports_the_engine`` guards against on the algebra side.
+    """
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
+    from make_figures import relationship_class_figures
+
+    return relationship_class_figures()
+
+
+def test_the_class_figures_are_the_five_in_scope():
+    """The four sibling rows plus the three-chain path, and nothing else.
+
+    N_mu >= 5 is deliberately out of scope: those classes have no consumer, and the no-ceiling
+    property is already carried by 'spouses of sibs' at three mating chains, so more rows would be
+    volume without information.
+    """
+    names = [name for name, _, _, _ in _class_figures()]
+    assert names == [
+        "class_full_sibs",
+        "class_half_sibs",
+        "class_step_sibs",
+        "class_step_step_sibs",
+        "class_spouses_of_sibs",
+    ]
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_no_edge_crosses_a_third_node_in_a_class_figure(index):
+    """The class figures are held to the same geometric standard as the pedigree figures.
+
+    These use the same measured ``block_layout`` spacing, so they ought to inherit its
+    crossing-free property -- but they have topologies it was never tuned against: parents strung
+    out along a mating chain rather than paired off, and probands with no parents at all. So it is
+    asserted rather than assumed. An arrow driven through a variable's box reads as a mistake, and
+    on a figure whose whole job is to show a reader which pedigree a class lives on, that is worse
+    than cosmetic.
+    """
+    from pathmgr.render.placement import edge_node_crossings, route_edges
+
+    name, model, layout, _caption = _class_figures()[index]
+    style = DiagramStyle(show_variances=False)
+    bends = route_edges(model, layout, style)
+    crossings = edge_node_crossings(
+        model, layout, style, margin=style.edge_clearance, bends=bends
+    )
+    assert crossings == [], f"{name}:\n" + "\n".join(str(c) for c in crossings)
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_a_class_caption_is_math_not_prose(index):
+    """A caption is rendered ENTIRELY as math, so plain prose in one is a bug.
+
+    Both back ends wrap the caption in ``$...$``. Math mode discards ordinary spaces and reads
+    ``**`` as a double superscript, so the first version of these captions rendered "spouses of
+    sibs" as ``spousesofsibs`` and ``rho_g**2`` as ``rho_g * *2``. This pins the two markers of
+    that failure: no Python power operator, and every run of words wrapped for math.
+    """
+    name, _model, _layout, caption = _class_figures()[index]
+    assert "**" not in caption, f"{name}: Python power operator in a math caption"
+    assert "\\mathrm{" in caption, f"{name}: prose not wrapped for math mode"
+    head, _, tail = caption.partition("\n")
+    assert head and tail, f"{name}: expected a two-line caption"
+    assert "\\mathrm{Cov}" in tail, f"{name}: second line should carry the covariance"
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_a_class_figure_renders_in_both_back_ends(index):
+    """Both outputs actually produce something, rather than raising on the caption.
+
+    The caption is the only part of a figure carrying arbitrary symbolic expressions, and the two
+    back ends disagree about what they can typeset -- matplotlib's mathtext is a subset of real
+    LaTeX. So a caption that compiles in TikZ can still break ``savefig`` halfway through, which is
+    a failure you only see by rendering.
+    """
+    name, model, layout, caption = _class_figures()[index]
+    style = DiagramStyle(show_variances=False)
+    tikz = to_tikz(model, layout=layout, style=style, caption=caption)
+    assert "tikzpicture" in tikz and "\\draw" in tikz
+
+    if not HAS_MATPLOTLIB:
+        pytest.skip("matplotlib not installed")
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as directory:
+        out = to_image(
+            model, Path(directory) / f"{name}.png", layout=layout, style=style,
+            caption=caption, legend=True, dpi=60,
+        )
+        assert out.exists() and out.stat().st_size > 0
+
+
+@pytest.mark.skipif(not HAS_MATPLOTLIB, reason="matplotlib not installed")
+def test_render_class_draws_into_an_axes_the_caller_supplies():
+    """The entry point a notebook uses instead of a committed image.
+
+    A static image of a pedigree is the same class of artefact as a hand-typed table: it agrees
+    with the model until it quietly does not. Drawn at execution time from the same object the
+    oracle queried, it cannot drift -- which is why the notebook consumer asked for a call rather
+    than a file, and why this pins that the call honours the Axes it is given rather than making
+    its own.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from pathmgr.genetics import render_class
+
+    figure, axes = plt.subplots(figsize=(8, 6))
+    try:
+        returned = render_class("half siblings", ax=axes)
+        assert returned is axes, "must draw into the given Axes, not a new one"
+        assert axes.patches or axes.lines, "nothing was drawn"
+        assert axes.get_title(), "the caption should be set as the title"
+    finally:
+        plt.close(figure)
+
+
+@pytest.mark.skipif(not HAS_MATPLOTLIB, reason="matplotlib not installed")
+def test_render_class_builds_its_own_figure_when_given_no_axes():
+    """``ax.figure`` is the Figure, so a standalone caller needs no second entry point."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from pathmgr.genetics import render_class
+
+    axes = render_class("spouses of sibs")
+    try:
+        assert axes.figure is not None
+        assert axes.patches or axes.lines
+    finally:
+        plt.close(axes.figure)
+
+
+@pytest.mark.skipif(not HAS_MATPLOTLIB, reason="matplotlib not installed")
+def test_the_sibling_ladder_shares_one_set_of_limits_across_its_panels():
+    """The ladder only reads as ONE pedigree gaining a mating if the panels are comparable.
+
+    Left to itself matplotlib scales each panel to its own contents, and the growing mating chain
+    then looks like four unrelated diagrams at four different zoom levels -- which loses exactly
+    what ``tab:relationship-classes``' caption is pointing at. Unifying the limits after drawing
+    is what makes consecutive panels differ by one mating and nothing else.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from pathmgr.genetics import SIBLING_LADDER, render_sibling_ladder
+
+    axes = render_sibling_ladder()
+    try:
+        assert len(axes) == len(SIBLING_LADDER) == 4
+        assert len({ax.get_xlim() for ax in axes}) == 1, "x limits differ between panels"
+        assert len({ax.get_ylim() for ax in axes}) == 1, "y limits differ between panels"
+        # and the panels really are the four classes, in ladder order
+        for ax, name in zip(axes, SIBLING_LADDER):
+            assert name.split()[0] in ax.get_title().replace("\\", "")
+    finally:
+        plt.close(axes[0].figure)
+
+
+@pytest.mark.skipif(not HAS_MATPLOTLIB, reason="matplotlib not installed")
+def test_the_sibling_ladder_rejects_the_wrong_number_of_axes():
+    """Silently drawing three of four panels would be worse than refusing."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from pathmgr.genetics import render_sibling_ladder
+
+    figure, axes = plt.subplots(1, 3)
+    try:
+        with pytest.raises(ValueError, match="need 4 axes"):
+            render_sibling_ladder(axes=axes)
+    finally:
+        plt.close(figure)
+
+
+def test_the_files_and_the_callable_are_built_from_one_construction():
+    """``examples/make_figures.py`` and ``render_class`` must not be able to disagree.
+
+    The whole argument for preferring a call over a committed ``.png`` is that the call cannot go
+    stale. That only holds if the committed file was made the same way -- otherwise the repo ships
+    an image of one model beside a function that draws another. Both go through
+    ``class_figure``, and this pins it.
+    """
+    from pathmgr.genetics.relatives import class_figure
+
+    for name, model, layout, caption in _class_figures():
+        class_name = name.replace("class_", "").replace("_", " ")
+        direct_model, direct_layout, direct_caption = class_figure(
+            _FIGURE_TO_CLASS[name]
+        )
+        assert caption == direct_caption, f"{name}: caption differs from class_figure"
+        assert layout.positions == direct_layout.positions, f"{name}: layout differs"
+        assert len(model.variables) == len(direct_model.variables), f"{name}: model differs"
+        assert class_name  # the figure name still describes the class
+
+
+#: Figure name -> class name, mirroring ``make_figures.CLASS_FIGURES`` for the test above.
+_FIGURE_TO_CLASS = {
+    "class_full_sibs": "full siblings",
+    "class_half_sibs": "half siblings",
+    "class_step_sibs": "step siblings",
+    "class_step_step_sibs": "step-step siblings",
+    "class_spouses_of_sibs": "spouses of sibs",
+}
+
+
+def test_the_equilibrium_and_unrolled_models_share_one_block_geometry():
+    """Both layouts come from :func:`block_layout`, so a figure cannot drift between them.
+
+    The spacing defaults are load-bearing -- found by counting crossings, not chosen by eye -- so
+    there must be exactly one implementation. This pins that the stationary model really does
+    delegate rather than carry a copy: same pedigree, same positions for every shared variable.
+    """
+    from pathmgr.genetics import Pedigree, g_level_model
+    from pathmgr.genetics.relatives import equilibrium_g_level_model
+
+    pedigree = Pedigree()
+    pedigree.add("m", 0)
+    pedigree.add("p", 0)
+    pedigree.mate("m", "p")
+    pedigree.add("o", 1, "m", "p")
+
+    unrolled = g_level_model(pedigree).layout().positions
+    stationary = equilibrium_g_level_model(pedigree).layout().positions
+    shared = set(unrolled) & set(stationary)
+    assert len(shared) >= 9, "the two models should place the same g/e/y/s variables"
+    for key in sorted(shared):
+        assert unrolled[key] == stationary[key], f"{key} placed differently"
+
+
 def test_crossing_detection_actually_detects():
     """A guard on the guard: the check must fail on a layout that really does cross."""
     from pathmgr.render.placement import edge_node_crossings

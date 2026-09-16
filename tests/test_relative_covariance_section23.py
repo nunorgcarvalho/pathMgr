@@ -66,6 +66,7 @@ from pathmgr.genetics.relatives import (
     path_example_pedigree,
     relationship_class_pedigree,
     sib_chain_pedigree,
+    spouses_of_sibs_pedigree,
     step_sib_pedigree,
 )
 
@@ -92,6 +93,7 @@ def oracles() -> dict[str, RelativeOracle]:
             ("sibs-3", lambda: sib_chain_pedigree(3)),
             ("sibs-4", lambda: sib_chain_pedigree(4)),
             ("all-classes", relationship_class_pedigree),
+            ("spouses", spouses_of_sibs_pedigree),
         )
     }
 
@@ -522,6 +524,38 @@ def test_two_different_pedigrees_give_the_same_class_answers(oracles):
     # parents of a married couple, on the minimal pedigree and the big one
     assert zero(oracles["in-law"].cov_g("p0", "p2") - big.cov_g("m", "cx"))
     assert zero(oracles["in-law"].cov_y("p0", "p2") - big.cov_y("m", "cx"))
+    # and spouses of sibs, whose minimal pedigree exists so the class can be DRAWN
+    assert zero(oracles["spouses"].cov_g("ax", "bx") - big.cov_g("ax", "bx"))
+    assert zero(oracles["spouses"].cov_y("ax", "bx") - big.cov_y("ax", "bx"))
+
+
+def test_the_drawable_three_chain_pedigree_is_the_same_class(oracles):
+    """``spouses_of_sibs_pedigree`` exists to be rendered, so it must be the same class.
+
+    ``relationship_class_pedigree`` also carries this class, but at 21 individuals it cannot be
+    drawn legibly, and a figure nobody can read is not a figure. So there are two pedigrees for one
+    row -- which is a drift risk, and the reason this test exists: the small one must give the
+    same covariance, and it must have the same structure the class record declares.
+
+    The probands are worth a second look. ``ax`` and ``bx`` share no ancestor, have no mating
+    between them, and sit three matings apart; ``relationship()`` therefore calls them unrelated.
+    Their genetic values covary all the same, because assortment reaches back to the causes at
+    each of the three matings. That is the whole content of the class.
+    """
+    small = oracles["spouses"]
+    assert len(small.pedigree.individuals) == 6, "small enough to draw"
+    assert not small.pedigree.has_mating_loop()
+    # three matings, and the probands are three of them apart
+    assert len(small.pedigree.couples) == 3
+    assert small.relationship("ax", "bx") == "unrelated"  # by IBD, and yet:
+    assert small.cov_g("ax", "bx") != 0
+    eq = small.equilibrium
+    rho_g = eq.rho_g_symbol
+    assert zero(small.cov_g("ax", "bx") - eq.V_A * rho_g**2 * (1 + rho_g) / 2)
+    # the two lineal chains are one meiosis each, from the founding couple to each sibling
+    assert small.lineal_distance("m", "a") == 1
+    assert small.lineal_distance("p", "b") == 1
+    assert small.mating_distance("ax", "bx") == math.inf  # no mating chain joins the probands
 
 
 def test_the_step_child_class_exercises_an_N_o_of_one(oracles):
@@ -543,6 +577,134 @@ def test_the_step_child_class_exercises_an_N_o_of_one(oracles):
     rho_g = eq.rho_g_symbol
     assert zero(oracle.cov_g("m", "h") - eq.V_A * rho_g * (1 + eq.rho_y) / 2)
     assert zero(oracle.cov_y("m", "h") - eq.V_A * eq.rho_y * (1 + eq.rho_y) / 2)
+
+
+def test_a_second_N_o_of_one_case_hardens_that_branch(oracles):
+    """A second ``N_o = 1`` configuration, at ``N_mu = 3`` -- deliberately NOT a table row.
+
+    Every row of ``tab:relationship-classes`` has a mating chain that is a source (``N_o = 2``) or
+    a sink (``N_o = 0``), so the middle case rests on the single *step-child* row. One test of a
+    branch is thin, so here is a second configuration on the same pedigree: proband ``m`` and
+    ``s``, the child of the couple three matings along the chain. ``M(m,r)`` is entered from ``m``
+    alone and points down into ``Lin(r,s)``, whose second-oldest individual ``s`` has both parents
+    ``q`` and ``r`` in the chain -- so the out-edge requirement holds and ``N_o`` is genuinely 1.
+
+    It is added as a test rather than as a row of :data:`RELATIONSHIP_CLASSES` on purpose. The
+    class table is what the verification notebook renders as a three-way comparison, and this
+    class has neither a closed-form row in the writeup nor a simulation leg, so as a row it would
+    render mostly empty. That is the same reason the ``N_mu >= 5`` classes were left out: no
+    consumer. What it *is* good for is pinning the branch, which is what it does here.
+
+    Note ``N_S = 0``, so this sits in ``eq:chain-weight-cases``' general branch and has nothing to
+    do with the ``N_mu = N_o = 1`` corner -- the two ``N_o = 1`` situations are unrelated.
+    """
+    oracle = oracles["all-classes"]
+    eq = oracle.equilibrium
+    rho_g, rho_y, V_A = eq.rho_g_symbol, eq.rho_y, eq.V_A
+
+    # the structure the path properties claim, measured on the pedigree
+    assert oracle.mating_distance("m", "r") == 3
+    assert oracle.lineal_distance("r", "s") == 1
+    assert set(oracle.pedigree.individuals["s"].parents) == {"q", "r"}
+    assert cf.shared_entry_points(3, 1) == 0, "the general branch, not the gap"
+
+    properties = cf.PathProperties(
+        n_lineal=1,
+        mating_chains=(cf.MatingChain(N_mu=3, N_o=1),),
+        position_a="terminal-mating",
+        position_b="sink",
+    )
+    assert properties.transmission_exponent == 0
+    assert zero(oracle.cov_g("m", "s") - cf.cov_genetic(properties, V_A, rho_g, rho_y))
+    assert zero(oracle.cov_y("m", "s") - cf.cov_phenotypic(properties, V_A, rho_g, rho_y))
+    # written out, so a change of value is visible and not just a re-derivation
+    assert zero(oracle.cov_g("m", "s") - V_A * rho_g * rho_y * (1 + rho_y) / 2)
+    assert zero(oracle.cov_y("m", "s") - V_A * rho_y**2 * (1 + rho_y) / 2)
+
+
+def test_the_decomposition_renders_as_a_per_chain_contribution_table(oracles):
+    """``Decomposition.to_latex(style="tabular")`` already is the diagnostic artefact.
+
+    A per-chain contribution table is what makes a formula-vs-simulation mismatch diagnosable at a
+    glance rather than by reading expressions -- and the tracer already emits one, so this pins
+    that it works on the equilibrium models rather than building a second one.
+
+    Half siblings are the case worth looking at: Nagylaki's ``(1 + 2 rho_g + rho_g rho_y)/4``
+    decomposes into five routes, one of which is the plain shared-parent term and the rest of
+    which arrive through co-paths. A reader who sees only the total has no way to tell which part
+    of that is disagreeing with a simulation.
+    """
+    decomposition = oracles["all-classes"].decompose("a", "h")
+    table = decomposition.to_latex(style="tabular")
+    assert table.startswith("\\begin{tabular}") and "chain & contribution" in table
+    assert table.count("\\\\") >= len(list(decomposition)), "one row per chain, at least"
+    # the table's rows must sum to what the engine says, or it is decoration
+    assert zero(decomposition.total - oracles["all-classes"].engine.cov("g_a", "g_h"))
+    assert len(list(decomposition)) == 5, "the five routes behind the half-sibling multiplier"
+
+
+def test_the_sibling_ladder_needs_one_more_remating_at_each_rung():
+    """0, 1, 2, 3 re-mated individuals across the ladder -- why the classes get rarer.
+
+    Each re-mated individual is a person who formed a second union, so a class needing ``k`` of
+    them has a population frequency scaling like the ``k``-th power of the re-mating rate. Across
+    full / half / step / step-step that count is exactly 0, 1, 2, 3.
+
+    That is the whole explanation of why step-step siblings will never have a simulation leg: at
+    three re-matings they are too rare to sample at feasible ``N``, which leaves the oracle and an
+    algebraic identity as the only checks the class will ever have. Worth asserting rather than
+    asserting *about*, because it is also what the figures put in front of a reader -- a count they
+    can take off the diagram instead of a claim they have to accept.
+    """
+    from pathmgr.genetics.relatives import SIBLING_LADDER, relationship_class, remated_individuals
+
+    counts = [
+        len(remated_individuals(relationship_class(name).build_drawable()))
+        for name in SIBLING_LADDER
+    ]
+    assert counts == [0, 1, 2, 3], dict(zip(SIBLING_LADDER, counts))
+    # and it is the middle of the chain that does the re-mating, not the ends
+    step_step = relationship_class("step-step siblings").build_drawable()
+    assert remated_individuals(step_step) == ("p1", "p2", "p3")
+    assert step_step.partners_of("p0") == ("p1",), "an end parent mates once"
+
+
+def test_the_figure_set_is_drawable_and_its_stand_in_agrees():
+    """The classes that get FIGURES must be small enough to draw, and agree with their class row.
+
+    Only the in-scope figure set is held to a size limit -- the sibling ladder plus 'spouses of
+    sibs'. The cousin and in-law classes deliberately have no figure (the controller scoped them
+    out: no consumer), so they keep the 21-individual comprehensive pedigree, which computes
+    perfectly well and simply is not drawn. Asserting drawability for *every* class would be
+    asserting something false.
+
+    ``spouses of sibs`` is the one class needing a stand-in. It is declared on the class record
+    rather than chosen inside a figure script, so it is checkable here: the small pedigree must
+    contain both probands and must give the same covariance, or the figure depicts a different
+    model from the one the oracle queried.
+    """
+    from pathmgr.genetics.relatives import SIBLING_LADDER, class_caption, relationship_class
+
+    figure_set = SIBLING_LADDER + ("spouses of sibs",)
+    for name in figure_set:
+        entry = relationship_class(name)
+        drawable = entry.build_drawable()
+        assert len(drawable.individuals) <= 12, (
+            f"{name}: {len(drawable.individuals)} individuals is too many to draw legibly"
+        )
+        for who in (entry.a, entry.b):
+            assert who in drawable.individuals, f"{name}: proband {who} missing from the figure"
+        caption = class_caption(name)
+        assert "\n" in caption and "**" not in caption, f"{name}: malformed caption"
+
+    # only 'spouses of sibs' substitutes a pedigree, and the two must agree
+    substituting = [c.name for c in RELATIONSHIP_CLASSES if c.drawable is not None]
+    assert substituting == ["spouses of sibs"]
+    entry = relationship_class("spouses of sibs")
+    small, big = RelativeOracle(entry.build_drawable()), RelativeOracle(entry.build())
+    assert zero(small.cov_g(entry.a, entry.b) - big.cov_g(entry.a, entry.b))
+    assert zero(small.cov_y(entry.a, entry.b) - big.cov_y(entry.a, entry.b))
+    assert len(entry.build().individuals) == 21, "the class pedigree, which cannot be drawn"
 
 
 def test_the_comprehensive_pedigree_carries_the_whole_sibling_family(oracles):

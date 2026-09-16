@@ -79,8 +79,9 @@ from ..core.model import Model
 from ..core.ram import RAMEngine
 from ..core.tracing import Decomposition, WrightTracer
 from ..core.units import Units
+from ..render.layout import Layout
 from .closed_forms import MatingChain, PathProperties
-from .pedigree import Pedigree, am_pedigree
+from .pedigree import Pedigree, am_pedigree, block_layout
 
 __all__ = [
     "RELATIONSHIP_CLASSES",
@@ -96,9 +97,16 @@ __all__ = [
     "equilibrium_g_level_model",
     "in_law_pedigree",
     "path_example_pedigree",
+    "SIBLING_LADDER",
+    "class_caption",
+    "class_figure",
     "relationship_class",
     "relationship_class_pedigree",
+    "remated_individuals",
+    "render_class",
+    "render_sibling_ladder",
     "sib_chain_pedigree",
+    "spouses_of_sibs_pedigree",
     "step_sib_pedigree",
 ]
 
@@ -159,6 +167,23 @@ class EquilibriumModel:
 
     def s(self, who: str) -> str:
         return f"s_{who}"
+
+    # -- drawing -----------------------------------------------------------------------
+    #: Block geometry, shared with :class:`~pathmgr.genetics.pedigree.UnrolledModel` through
+    #: :func:`~pathmgr.genetics.pedigree.block_layout`. Read those numbers' docstring before
+    #: changing them: they were found by counting edge crossings, not chosen by eye.
+    BLOCK_HALF_WIDTH = 1.35
+    BLOCK_HEIGHT = 1.7
+    FLANK_HEIGHT = 1.7
+
+    def layout(self, x_gap: float = 4.6, y_gap: float = 5.5) -> Layout:
+        """Diagram coordinates: generations as rows, each individual a self-contained block.
+
+        Delegates to :func:`~pathmgr.genetics.pedigree.block_layout`, so a section-2.3 figure has
+        the identical measured, crossing-free geometry as an unrolled one rather than a second
+        copy of the numbers.
+        """
+        return block_layout(self, x_gap=x_gap, y_gap=y_gap)
 
     # -- display bases -----------------------------------------------------------------
     @property
@@ -388,6 +413,40 @@ def in_law_pedigree() -> Pedigree:
     pedigree.add("x", 1, first.maternal, first.paternal, role="married child")
     pedigree.add("z", 1, second.maternal, second.paternal, role="married child")
     pedigree.mate("x", "z")
+    return pedigree
+
+
+def spouses_of_sibs_pedigree() -> Pedigree:
+    """Two people who each married one of a pair of full siblings. Keys ``m, p, a, b, ax, bx``.
+
+    The minimal pedigree for the three-mating-chain class, and it exists to be **drawable**.
+    :func:`relationship_class_pedigree` also carries this class, but at 21 individuals it is far
+    too dense to render legibly, and a figure nobody can read is not a figure. Six individuals and
+    three matings show the whole path:
+
+        ``ax --- a <- m --- p -> b --- bx``
+
+    read as ``M(ax,a), Lin(m,a), M(m,p), Lin(p,b), M(b,bx)``: mating, lineal, mating, lineal,
+    mating. The middle chain is a source (``N_o = 2``, pointing down into both lineal chains) and
+    the two outer ones are sinks (``N_o = 0``), so no cap on the number of mating chains can be
+    assumed anywhere -- which is the point the class is kept for.
+
+    The probands ``ax`` and ``bx`` are related by nothing at all in the IBD sense: no common
+    ancestor, no mating between them, and three matings of separation. Their genetic values still
+    covary, at ``V_A rho_g^2 (1 + rho_g)/2``, because assortment propagates back to the causes at
+    each of the three matings. ``tests/test_relative_covariance_section23.py`` checks this pedigree
+    against the comprehensive one, so the two cannot drift.
+    """
+    pedigree = Pedigree()
+    for key in ("m", "p"):
+        pedigree.add(key, 0, role="grandparent")
+    for child in ("a", "b"):
+        pedigree.add(child, 1, "m", "p", role="full sibling")
+    for key in ("ax", "bx"):
+        pedigree.add(key, 1, role="proband: married in")
+    pedigree.mate("m", "p")
+    pedigree.mate("a", "ax")
+    pedigree.mate("b", "bx")
     return pedigree
 
 
@@ -794,9 +853,23 @@ class RelationshipClass:
     sources: tuple[str, ...] = (TABLE, SCRIPT)
     #: the name ``make_figures.py`` uses, where it differs from the writeup's
     script_name: str = ""
+    #: a SMALLER pedigree carrying the same class, for drawing. ``None`` means
+    #: :attr:`pedigree` is already drawable.
+    #:
+    #: Only ``spouses of sibs`` needs one: its class pedigree is the 21-individual
+    #: :func:`relationship_class_pedigree`, which computes fine and cannot be rendered legibly.
+    #: Recording the substitution here rather than inside a figure script makes it explicit and
+    #: testable -- the two pedigrees are checked against each other, so a figure cannot quietly
+    #: show a different model from the one the oracle queried.
+    drawable: object | None = None
 
     def build(self) -> Pedigree:
         return self.pedigree()  # type: ignore[operator]
+
+    def build_drawable(self) -> Pedigree:
+        """The pedigree to DRAW for this class -- :attr:`drawable` if set, else :attr:`pedigree`."""
+        builder = self.drawable or self.pedigree
+        return builder()  # type: ignore[operator]
 
     def oracle(self) -> RelativeOracle:
         return RelativeOracle(self.build(), name=self.name)
@@ -1030,7 +1103,8 @@ RELATIONSHIP_CLASSES: tuple[RelationshipClass, ...] = (
             position_a="terminal-mating",
             position_b="terminal-mating",
         ),
-        "THREE mating chains. The concrete evidence that nothing caps the chain count (D-0010): "
+        drawable=spouses_of_sibs_pedigree,
+        note="THREE mating chains. The concrete evidence that nothing caps the chain count (D-0010): "
         "two people who married a pair of full siblings, connected by mating-lineal-mating-"
         "lineal-mating. Any cap belongs in a simulator's path search, never in the symbolic "
         "oracle -- so this row exists to fail loudly if one is ever introduced.",
@@ -1052,6 +1126,187 @@ WRITEUP_TABLE_CLASSES: tuple[RelationshipClass, ...] = tuple(
 SCRIPT_CLASSES: tuple[RelationshipClass, ...] = tuple(
     c for c in RELATIONSHIP_CLASSES if SCRIPT in c.sources
 )
+
+
+#: The four classes that are ONE pedigree gaining a mating each time, in that order.
+#:
+#: ``tab:relationship-classes``' caption is explicit that these are the same path with one further
+#: mating crossed each time, and drawn as a ladder that is visible: consecutive panels differ by
+#: exactly one mating while the probands stay put. Drawn as four separate figures it is not.
+SIBLING_LADDER: tuple[str, ...] = (
+    "full siblings",
+    "half siblings",
+    "step siblings",
+    "step-step siblings",
+)
+
+
+def _latex_prose(text: str) -> str:
+    r"""Prose, made safe for a caption -- which is rendered ENTIRELY as math.
+
+    Both back ends wrap the whole caption in ``$...$``: matplotlib's mathtext needs it, and the
+    TikZ caption is a math node. So a caption is not a place for plain text. Math mode discards
+    ordinary spaces and reads ``**`` as a double superscript, which is how a first attempt at these
+    captions rendered "spouses of sibs" as ``spousesofsibs`` and ``rho_g**2`` as ``rho_g * *2``.
+    Wrapping the words in ``\mathrm`` and spacing them with ``\;`` survives both back ends.
+    """
+    return r"\;".join(rf"\mathrm{{{word}}}" for word in text.split())
+
+
+def remated_individuals(pedigree: Pedigree) -> tuple[str, ...]:
+    """Individuals with more than one partner, sorted. **Why a class is rare.**
+
+    Each re-mated individual is a person who formed a second union, so a class needing ``k`` of
+    them has a population frequency scaling like the ``k``-th power of the re-mating rate. Across
+    the sibling ladder the count runs 0, 1, 2, 3 -- which is the whole explanation of why the
+    classes get progressively harder to observe, and why step-step siblings are too rare to sample
+    at feasible ``N`` and will never have a simulation leg.
+
+    Put in the captions because it turns "this class is rare" from an assertion into something the
+    reader can count off the diagram.
+    """
+    return tuple(sorted(k for k in pedigree.individuals if len(pedigree.partners_of(k)) > 1))
+
+
+def _probands_for(entry: RelationshipClass, pedigree: Pedigree) -> tuple[str, str]:
+    """The pair to name in a caption, mapped onto the DRAWN pedigree.
+
+    For every class but one the drawn pedigree is the class pedigree and the probands carry over
+    unchanged. ``spouses of sibs`` is drawn on its own minimal pedigree, which happens to use the
+    same proband keys -- checked here rather than assumed, because a key that silently did not
+    exist would caption the figure with the wrong pair.
+    """
+    for who in (entry.a, entry.b):
+        if who not in pedigree.individuals:
+            raise KeyError(
+                f"class {entry.name!r} names proband {who!r}, which is not in the pedigree it is "
+                f"drawn on ({sorted(pedigree.individuals)})"
+            )
+    return entry.a, entry.b
+
+
+def class_caption(name: str) -> str:
+    r"""A caption for one relationship class: what it is, its path, and its covariance.
+
+    Two LaTeX lines. The first names the class, the mating chains' ``(N_mu, N_o)``, and how many
+    re-mated individuals the topology needs -- see :func:`remated_individuals`, which is the
+    frequency argument made countable. The second gives ``Cov[g_A, g_B]``.
+
+    Everything is **read rather than written**. The covariance comes from the oracle, so a caption
+    cannot disagree with what the model implies. ``N_mu`` is measured on the drawn pedigree. The
+    re-mating count is measured too. If a figure's topology ever stopped matching its declared
+    class, the caption would say so instead of repeating the claim.
+
+    Returned as two lines separated by ``\n``; both back ends split on it, since mathtext has no
+    ``\\`` line break.
+    """
+    entry = relationship_class(name)
+    pedigree = entry.build_drawable()
+    oracle = RelativeOracle(pedigree, name=name)
+    a, b = _probands_for(entry, pedigree)
+
+    chains = r",\;".join(rf"({c.N_mu},\,{c.N_o})" for c in entry.path.mating_chains) or r"\mathrm{none}"
+    remated = len(remated_individuals(pedigree))
+    head = (
+        rf"{_latex_prose(name)}\quad (N_\mu,\,N_o) = {chains}"
+        rf"\quad {remated}\;{_latex_prose('re-mated')}"
+    )
+    tail = rf"\mathrm{{Cov}}[g_{{{a}}},\, g_{{{b}}}] = {sp.latex(oracle.cov_g(a, b))}"
+    return f"{head}\n{tail}"
+
+
+def class_figure(name: str):
+    """``(model, layout, caption)`` for one class -- the single source both outputs use.
+
+    :func:`render_class` draws it and ``examples/make_figures.py`` writes it to files, and both go
+    through here so a committed ``.png`` cannot depict something different from what a live call
+    renders.
+    """
+    entry = relationship_class(name)
+    oracle = RelativeOracle(entry.build_drawable(), name=name)
+    return oracle.model, oracle.equilibrium.layout(), class_caption(name)
+
+
+def render_class(name: str, ax=None, style=None, caption: bool = True, legend: bool = False):
+    """Draw one relationship class, onto ``ax`` if given. Returns the Axes.
+
+    The entry point a notebook should use in preference to a committed image::
+
+        import matplotlib.pyplot as plt
+        from pathmgr.genetics import render_class
+        figure, axes = plt.subplots(figsize=(9, 7))
+        render_class("half siblings", ax=axes)
+
+    Keyed by the **writeup's own class name**, the same string
+    :data:`RELATIONSHIP_CLASSES` and the oracle use -- there is deliberately no separate
+    vocabulary for figures.
+
+    Why a call rather than a file: a static image of a pedigree is the same class of artefact as a
+    hand-typed table. It agrees with the model until it quietly does not. Generated at execution
+    time from the same object the oracle queried, it cannot drift. (``examples/make_figures.py``
+    still writes files, for pathMgr's own documentation and for a LaTeX ``\\input``; those go
+    through :func:`class_figure` too, so the two cannot disagree.)
+
+    ``ax.figure`` is the Figure, if a standalone one is wanted. Variances are hidden by default:
+    the classes differ by *topology*, which is what a reader compares between panels, and the
+    surrounding variances are context. matplotlib is imported here rather than at module scope, so
+    ``import pathmgr`` still needs no drawing dependency.
+    """
+    from ..render import DiagramStyle, draw_on_axes
+
+    model, layout, text = class_figure(name)
+    if ax is None:
+        import matplotlib.pyplot as plt
+
+        _, ax = plt.subplots(figsize=(10, 8))
+    draw_on_axes(
+        model,
+        ax,
+        layout=layout,
+        style=style or DiagramStyle(show_variances=False),
+        caption=text if caption else None,
+        legend=legend,
+    )
+    return ax
+
+
+def render_sibling_ladder(axes=None, style=None, caption: bool = True, legend: bool = False):
+    """Draw the four sibling classes as a ladder, on shared limits. Returns the four Axes.
+
+    The point of the ladder is that the four rows are one pedigree gaining a mating each time, and
+    that only reads if the panels are comparable -- so the axis limits are **unified across all
+    four** after drawing. Without that, matplotlib scales each panel to its own contents and the
+    growing chain looks like four unrelated diagrams at four different zoom levels, which loses
+    exactly what ``tab:relationship-classes``' caption is pointing at.
+
+    Pass four Axes to place them yourself, or let it build a row::
+
+        axes = render_sibling_ladder()
+        axes[0].figure.savefig("ladder.png")
+
+    Only ``legend=True`` on the first panel would be usual; it is applied to every panel given, so
+    pass ``legend=False`` and draw one key yourself for a tidy row.
+    """
+    if axes is None:
+        import matplotlib.pyplot as plt
+
+        _, axes = plt.subplots(1, len(SIBLING_LADDER), figsize=(7 * len(SIBLING_LADDER), 8))
+    axes = list(axes)
+    if len(axes) != len(SIBLING_LADDER):
+        raise ValueError(f"need {len(SIBLING_LADDER)} axes for the ladder, got {len(axes)}")
+
+    for ax, name in zip(axes, SIBLING_LADDER):
+        render_class(name, ax=ax, style=style, caption=caption, legend=legend)
+
+    # one set of limits for all four, so the ladder is comparable panel to panel
+    x_lo = min(ax.get_xlim()[0] for ax in axes)
+    x_hi = max(ax.get_xlim()[1] for ax in axes)
+    y_lo = min(ax.get_ylim()[0] for ax in axes)
+    y_hi = max(ax.get_ylim()[1] for ax in axes)
+    for ax in axes:
+        ax.set_xlim(x_lo, x_hi)
+        ax.set_ylim(y_lo, y_hi)
+    return axes
 
 
 def relationship_class(name: str) -> RelationshipClass:

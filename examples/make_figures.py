@@ -148,9 +148,61 @@ def allele_transmission_motif() -> tuple[pm.Model, Layout]:
     return m, layout
 
 
-def emit(name: str, model: pm.Model, layout: Layout, out: Path, style: DiagramStyle, **kwargs):
+# ======================================================================================
+# the section-2.3 relationship classes (task-20260916-031057)
+# ======================================================================================
+#: Figure name -> the class it draws, keyed by the WRITEUP's own class name. No fourth naming
+#: scheme for figures: the same string indexes RELATIONSHIP_CLASSES, the oracle and theory.py.
+#:
+#: The construction lives in `pathmgr.genetics.relatives.class_figure`, not here. Both this script
+#: and the live `render_class()` a notebook calls go through it, so a committed .png cannot depict
+#: something different from what a call renders -- which is the whole reason the notebook prefers
+#: the call. N_mu >= 5 is deliberately absent: no consumer, and the no-ceiling property is already
+#: carried by 'spouses of sibs' at three mating chains.
+CLASS_FIGURES = (
+    ("class_full_sibs", "full siblings"),
+    ("class_half_sibs", "half siblings"),
+    ("class_step_sibs", "step siblings"),
+    ("class_step_step_sibs", "step-step siblings"),
+    ("class_spouses_of_sibs", "spouses of sibs"),
+)
+
+
+def relationship_class_figures() -> list[tuple[str, pm.Model, Layout, str]]:
+    """One figure per in-scope section-2.3 class: the sibling ladder, then the three-chain path.
+
+    Each is built from the **equilibrium g-level model** -- the same object
+    :class:`~pathmgr.genetics.relatives.RelativeOracle` computes on -- rather than from a schematic
+    with one node per individual. That is a deliberate trade: the diagram is busier than a bare
+    pedigree sketch, and in exchange it cannot drift from what is being computed. A drawing-only
+    model that a reader hand-traces is the failure mode ``CLAUDE.md`` warns about for captions, and
+    it is worse for a whole diagram.
+    """
+    from pathmgr.genetics.relatives import class_figure
+
+    return [(name, *class_figure(class_name)) for name, class_name in CLASS_FIGURES]
+
+
+def emit(
+    name: str,
+    model: pm.Model,
+    layout: Layout,
+    out: Path,
+    style: DiagramStyle,
+    legend: bool = False,
+    **kwargs,
+):
+    """Write the three artefacts for one figure: ``.tikz``, ``.png``, and ``.pdf`` if possible.
+
+    ``legend`` is handled separately from the rest of ``kwargs`` because it is **raster-only**:
+    :func:`to_image` draws an edge-type key, and the TikZ back end has no such parameter -- a
+    LaTeX figure gets its key from the document. Passing it through blindly raises a ``TypeError``
+    from ``to_tikz``, so the split is explicit rather than left to whoever adds the next figure.
+    """
     (out / f"{name}.tikz").write_text(to_tikz(model, layout=layout, style=style, **kwargs))
-    to_image(model, out / f"{name}.png", layout=layout, style=style, dpi=200, **kwargs)
+    to_image(
+        model, out / f"{name}.png", layout=layout, style=style, dpi=200, legend=legend, **kwargs
+    )
     status = "tikz + png"
     if HAS_PDFLATEX:
         write_pdf(model, out / f"{name}.pdf", layout=layout, style=style, **kwargs)
@@ -188,6 +240,13 @@ def main(out: Path) -> None:
         "allele_chain_highlighted", allele_model, allele_layout, out, tidy,
         highlight=chain, caption_name=name,
     )
+
+    # -- the section-2.3 relationship classes -----------------------------------------
+    # Drawn with `tidy`: the surrounding variances are context here, and the classes differ by
+    # TOPOLOGY, which is what the reader is meant to compare between figures. A highlighted chain
+    # would be the other kind of figure and would need its own variances drawn.
+    for name, class_model, class_layout, caption in relationship_class_figures():
+        emit(name, class_model, class_layout, out, tidy, caption=caption, legend=True)
 
     beta, V_E, rho_y = (allele_model.sym(s) for s in ("beta", "V_E", "rho_y"))
     expected = beta**2 * rho_y / (4 * (beta**2 + V_E))

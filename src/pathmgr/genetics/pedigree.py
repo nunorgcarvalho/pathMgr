@@ -71,6 +71,7 @@ from ..render.layout import Layout
 
 __all__ = [
     "AMParameters",
+    "block_layout",
     "Couple",
     "Individual",
     "Pedigree",
@@ -706,16 +707,36 @@ class UnrolledModel:
         defaults are load-bearing rather than taste. ``tests/test_render.py`` asserts the count is
         zero at three, four and five generations.
         """
-        base = self.pedigree.layout(x_gap=x_gap, y_gap=y_gap)
-        half, top, flank = self.BLOCK_HALF_WIDTH, self.BLOCK_HEIGHT, self.FLANK_HEIGHT
-        positions: dict[str, tuple[float, float]] = {}
-        for key, (x, y) in base.positions.items():
-            positions[self.y(key)] = (x, y)
-            positions[self.g(key)] = (x, y + top)
-            positions[self.e(key)] = (x + half, y + flank)
-            if self.model.has_var(self.s(key)):
-                positions[self.s(key)] = (x - half, y + flank)
-        return Layout(positions, x_gap=base.x_gap, y_gap=base.y_gap)
+        return block_layout(self, x_gap=x_gap, y_gap=y_gap)
+
+
+def block_layout(owner, x_gap: float = 4.6, y_gap: float = 5.5) -> Layout:
+    """The g-level block layout, shared by every model built over a :class:`Pedigree`.
+
+    Factored out of :meth:`UnrolledModel.layout` so the *stationary* model of
+    :mod:`pathmgr.genetics.relatives` gets the identical geometry rather than a second,
+    unmeasured copy of it. The spacing defaults are load-bearing rather than taste -- they were
+    found by counting edge crossings over a grid, and ``tests/test_render.py`` asserts the count
+    is zero -- so there must be exactly one implementation of them. Two would drift, and the
+    symptom would be a figure that quietly reintroduces the crossings the numbers were chosen to
+    remove.
+
+    ``owner`` supplies ``.pedigree``, ``.model``, the ``g``/``e``/``y``/``s`` name accessors and
+    the three ``BLOCK_*`` constants -- which both :class:`UnrolledModel` and
+    :class:`~pathmgr.genetics.relatives.EquilibriumModel` do. Deliberately duck-typed rather than
+    given a base class: the two models share their *drawing* geometry and nothing else, and a
+    shared base would invite someone to move computation into it.
+    """
+    base = owner.pedigree.layout(x_gap=x_gap, y_gap=y_gap)
+    half, top, flank = owner.BLOCK_HALF_WIDTH, owner.BLOCK_HEIGHT, owner.FLANK_HEIGHT
+    positions: dict[str, tuple[float, float]] = {}
+    for key, (x, y) in base.positions.items():
+        positions[owner.y(key)] = (x, y)
+        positions[owner.g(key)] = (x, y + top)
+        positions[owner.e(key)] = (x + half, y + flank)
+        if owner.model.has_var(owner.s(key)):
+            positions[owner.s(key)] = (x - half, y + flank)
+    return Layout(positions, x_gap=base.x_gap, y_gap=base.y_gap)
 
 
 def g_level_model(

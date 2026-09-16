@@ -85,6 +85,7 @@ examples/
   pathmgr_tour.ipynb          THE documentation — four acts, committed executed with outputs
   spec_demo.py                runnable tour: both front-ends, engine, tracer, co-paths
   make_figures.py             produces examples/figures/ — including the highlighted chain
+                              and the section-2.3 relationship-class figures (class_*)
   am_equilibrium.pmg          the AM model as text, using a co-path
   figures/                    generated diagrams (tikz + png + pdf)
 docs/
@@ -359,6 +360,34 @@ diverge at exactly one configuration, `N_mu = 1, N_o = 1`, which the writeup's s
 "a meiosis absorbed into a lineal chain". `chain_weight_cases` raises there rather than returning
 the branch's value, because a silent wrong answer in that corner would read as a finding about the
 engine. No row of the class table is affected either way.
+
+**The class figures show which pedigree each class is measured on.** `examples/make_figures.py`
+emits `class_full_sibs`, `class_half_sibs`, `class_step_sibs`, `class_step_step_sibs` and
+`class_spouses_of_sibs` as `.tikz` + `.png` + `.pdf`, for the verification notebook in
+popstatgenwriteups. Three things about them are deliberate:
+
+- They are drawn from the **equilibrium g-level model itself**, not from a one-node-per-individual
+  schematic. The figure is then the model the oracle computes on and cannot drift from it; the cost
+  is that it is busier than a bare pedigree sketch, which is the right trade for a diagram a reader
+  may hand-trace.
+- The four sibling figures are **one pedigree gaining one mating each time**, which is
+  `tab:relationship-classes`' own framing of those rows. Drawn as a progression, the picture
+  changes by exactly one mating between consecutive figures while the probands stay put.
+- `spouses of sibs` is drawn from `spouses_of_sibs_pedigree()`, a minimal six-individual pedigree,
+  because `relationship_class_pedigree()` also carries the class but at 21 individuals cannot be
+  drawn legibly. The two are checked against each other, so the small one is not a different model.
+
+**A caption is rendered entirely as math.** Both back ends wrap it in `$...$`, so math mode
+discards ordinary spaces and reads `**` as a double superscript. Prose in a caption must be
+wrapped (`\mathrm{...}`, spaced with `\;`) and expressions must come from `sp.latex`, or the
+caption renders as `spousesofsibs` and `rho_g * *2`. `legend=` is **raster-only** — `to_tikz` has
+no such parameter, and `emit` splits it out for that reason.
+
+**A per-chain contribution table already exists**: `Decomposition.to_latex(style="tabular")`. That
+is the artefact that makes a formula-vs-simulation mismatch diagnosable at a glance, so do not
+build a second one. Half siblings are the case worth looking at — Nagylaki's
+`(1 + 2 rho_g + rho_g rho_y)/4` decomposes into five routes, and a total alone cannot say which is
+disagreeing.
 
 **Nothing caps the number of mating chains on a path** -- "spouses of sibs" uses three, and a test
 exists whose job is to fail if a ceiling is ever reintroduced. A cap belongs in a simulator's path

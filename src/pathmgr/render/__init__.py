@@ -11,7 +11,7 @@ Nothing here may be imported by :mod:`pathmgr.core`, and matplotlib is imported 
 
 from .layout import Layout, layered_layout, pedigree_layout
 from .placement import EdgeCrossing, edge_node_crossings, route_edges
-from .raster import to_image
+from .raster import draw_on_axes, to_image
 from .style import DiagramStyle, coefficient_label
 from .tikz import TikzCompileError, to_standalone, to_tikz, write_pdf
 
@@ -21,6 +21,7 @@ __all__ = [
     "Layout",
     "TikzCompileError",
     "coefficient_label",
+    "draw_on_axes",
     "edge_node_crossings",
     "layered_layout",
     "pedigree_layout",
