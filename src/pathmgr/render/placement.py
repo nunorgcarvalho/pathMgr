@@ -13,7 +13,7 @@ Two jobs:
   not a nicety: identical model in, identical TikZ out, or figure diffs in a writeup become
   unreadable.
 
-Resisting a global optimiser is deliberate. Greedy candidate-and-score is enough for diagrams of
+Resisting a global optimizer is deliberate. Greedy candidate-and-score is enough for diagrams of
 this size, and it is predictable, which matters more here than optimality.
 """
 
@@ -386,7 +386,7 @@ LOOP_LOOSENESSES: tuple[float, ...] = (6.0, 8.0, 4.5, 11.0)
 MAX_SWEEPS = 3
 # Scoring weights. Rect overlaps are scored as a FRACTION of the label's own area, not as a raw
 # area: a label box is a small fraction of a cm^2, so a raw area sits at ~0.01-0.6 while a covered
-# edge length sits at ~1, and an unnormalised sum makes a label-on-a-node look cheaper than a
+# edge length sits at ~1, and an unnormalized sum makes a label-on-a-node look cheaper than a
 # label-on-a-line. Measured: with raw areas, label-node collisions across the battery went UP
 # (47 -> 57) while everything else improved, because labels were escaping edges onto nodes.
 #: a label fully covering another label counts 1.0
@@ -401,15 +401,15 @@ LABEL_OVERLAP_WEIGHT = 1.0
 #: (the old pass scored 113 / 343 / 47 / 84.) At 1.0 labels escape edges by grazing node corners,
 #: which is how label-node came out WORSE than before while everything else improved.
 NODE_OVERLAP_WEIGHT = 3.0
-#: per centimetre of a FOREIGN edge covered. A label's own edge is exempt.
+#: per centimeter of a FOREIGN edge covered. A label's own edge is exempt.
 FOREIGN_EDGE_WEIGHT = 0.30
-#: per centimetre by which a label is closer to a foreign edge than to its own
+#: per centimeter by which a label is closer to a foreign edge than to its own
 AMBIGUITY_WEIGHT = 0.15
-#: per centimetre of a self-loop's ARC that lands inside somebody else's node. Weighted above the
-#: label terms: moving a loop's arc across a neighbour to buy its label some room trades a small
+#: per centimeter of a self-loop's ARC that lands inside somebody else's node. Weighted above the
+#: label terms: moving a loop's arc across a neighbor to buy its label some room trades a small
 #: defect for a large one.
 LOOP_ARC_WEIGHT = 2.0
-#: per centimetre of a self-loop's own arc covered by its own label. The one place a label is not
+#: per centimeter of a self-loop's own arc covered by its own label. The one place a label is not
 #: allowed to sit on its own edge -- see the comment at the use site.
 OWN_LOOP_ARC_WEIGHT = 1.5
 #: multiples of half a label's height to try pushing a loop label out past its own arc
@@ -586,7 +586,7 @@ def place_labels(
     style: DiagramStyle,
     labelled_edges: list[tuple[tuple[str, str], str, float, str]],
 ) -> dict[tuple[str, str], LabelPlacement]:
-    """Choose a placement for each labelled edge, deterministically.
+    """Choose a placement for each labeled edge, deterministically.
 
     ``labelled_edges`` is ``(key, text, bow, kind)`` in the order the back end will draw them; that
     order fixes the result, so both back ends must pass the same one.
@@ -595,7 +595,7 @@ def place_labels(
 
     - **other labels** and **node boxes** -- overlap area. Both make a label unreadable.
     - **foreign edges** -- the length of somebody else's line the label's white fill would erase.
-      A label's **own** edge is exempt: sitting on it is what the fill is for, and penalising it
+      A label's **own** edge is exempt: sitting on it is what the fill is for, and penalizing it
       would send every label fleeing the edge it annotates, which is worse than the disease.
     - **ambiguity** -- how much closer the label sits to a foreign edge than to its own. A label
       can have zero overlap and still be unreadable, floating between two crossing edges belonging
@@ -714,7 +714,7 @@ def place_labels(
                     rect = label_rect(point, text, style)
                     arc_penalty = 0.0
                     if kind == "variance":
-                        # the loop's ARC must not be flung across a neighbour to make room for its
+                        # the loop's ARC must not be flung across a neighbor to make room for its
                         # label, and its own arc is an obstacle for its own label -- the one place
                         # a label may not sit on its own edge.
                         arc = loop_path(layout[key[0]], rects[key[0]], direction, looseness)

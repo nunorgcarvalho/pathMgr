@@ -389,7 +389,7 @@ class CrossingGroup:
 
     Why this level exists, and why it is a correctness affordance rather than a convenience:
     **reading one chain's factors as though they explained the covariance is a mistake, and the
-    per-chain view invites it.** A single chain's factor list is a product of recognisable
+    per-chain view invites it.** A single chain's factor list is a product of recognizable
     quantities in the right shape, so it looks exactly like an explanation -- and it is correct
     *for that chain* while not being what the person it passes through contributes.
 
@@ -411,7 +411,7 @@ class CrossingGroup:
       reported.
 
     Every product is **verified against the sum before being returned**, so a group never reports a
-    factorisation that is not there -- which is the failure mode this whole view exists to remove.
+    factorization that is not there -- which is the failure mode this whole view exists to remove.
     """
 
     #: the mating processes every chain in this group crosses. Empty for the co-path-free chains.

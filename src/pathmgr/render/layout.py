@@ -113,7 +113,7 @@ def _depths(model: Model) -> dict[str, int]:
 def layered_layout(model: Model, x_gap: float = 2.2, y_gap: float = 1.6) -> Layout:
     """Place nodes in rows by causal depth: roots on top, each node below its parents.
 
-    Within a row, nodes keep the model's insertion order and rows are centred against each
+    Within a row, nodes keep the model's insertion order and rows are centered against each
     other. Latent variables are nudged slightly left of observed ones at the same depth, which
     keeps ``g``/``e`` from colliding with ``y`` in the common ``y = g + e`` motif.
     """
@@ -135,7 +135,7 @@ def layered_layout(model: Model, x_gap: float = 2.2, y_gap: float = 1.6) -> Layo
 
 
 def _order_rows_by_barycentre(model: Model, rows: dict[int, list[str]], sweeps: int = 4) -> None:
-    """Reorder within each row toward the mean position of each node's neighbours, in place.
+    """Reorder within each row toward the mean position of each node's neighbors, in place.
 
     The standard cheap fix for edge crossings in a layered drawing. A few alternating sweeps
     is all this gets: the bar for automatic layout here is "legible and correct", and a pedigree

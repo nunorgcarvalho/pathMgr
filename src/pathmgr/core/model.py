@@ -220,7 +220,7 @@ def copath_mu(
     From ``Cov[a,b] = mu * Var[a] * Var[b]`` and ``Corr = Cov / (sd_a * sd_b)``,
     ``mu = rho / (sd_a * sd_b)``.
 
-    The equal-variance branch is not an optimisation, it is the difference between a usable
+    The equal-variance branch is not an optimization, it is the difference between a usable
     expression and an unusable one: ``rho / (sqrt(V)*sqrt(V))`` leaves radicals that ``simplify``
     will not clear without being told the symbols are positive, and every co-path in practice
     joins two variables of the same variance.

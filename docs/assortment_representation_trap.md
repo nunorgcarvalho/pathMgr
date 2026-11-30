@@ -36,7 +36,7 @@ reproduces the writeup exactly, and it makes `Cov[e_partner, g_focal] = rho_g V_
 behind the lineal/collateral asymmetry — fall out automatically instead of needing its own edge.
 
 Its cost is that it is an *equilibrium-only* device: the residual variances are chosen against a
-fixed `V_A_eq`, and the direction of the paths is an artefact of the encoding rather than a causal
+fixed `V_A_eq`, and the direction of the paths is an artifact of the encoding rather than a causal
 claim. It also breaks the symmetry between partners, which is fine for a lineage and awkward for a
 general pedigree.
 

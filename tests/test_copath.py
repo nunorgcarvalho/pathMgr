@@ -896,7 +896,7 @@ def test_a_person_passed_through_by_a_mating_chain_contributes_V_P():
 
     Two chains cross both of ``S1``'s matings. One turns on ``e_S1`` and carries ``V_E``, the other
     on ``g_S1`` and carries ``V_A``. Read singly, either looks like an explanation -- it is a
-    product of recognisable quantities in the right shape. Only the group sum puts
+    product of recognizable quantities in the right shape. Only the group sum puts
     ``V_P = V_A + V_E`` in that slot, which is what the theory says.
     """
     unrolled = mating_chain_pedigree()
@@ -976,7 +976,7 @@ def test_a_group_that_does_not_factor_says_so_rather_than_guessing():
 
 
 def test_every_reported_product_actually_equals_its_group_sum():
-    """No group may report a factorisation that is not there -- checked over the battery."""
+    """No group may report a factorization that is not there -- checked over the battery."""
     import battery
 
     for name, model in battery.all_models().items():

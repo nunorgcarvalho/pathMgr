@@ -126,8 +126,8 @@ def test_prebuilt_sympy_symbols_are_canonicalised_to_the_registry():
     """A bare Symbol handed in must pick up the registry's assumptions.
 
     This is the case that genuinely matters: ``Symbol('b')`` and ``Symbol('b', positive=True)``
-    are *unequal* in sympy, so without canonicalisation the two edges would carry
-    non-cancelling coefficients.
+    are *unequal* in sympy, so without canonicalization the two edges would carry
+    non-canceling coefficients.
     """
     m = pm.Model().add_vars("x", "y", "z")
     m.declare("b", positive=True)

@@ -454,7 +454,7 @@ def rendering_tour() -> None:
     print(f"    chain: {chain.path_string()}")
     hot = [l for l in highlighted.splitlines() if "1F77B4" in l and "definecolor" not in l]
     faded = [l for l in highlighted.splitlines() if "BBBBBB" in l and "definecolor" not in l]
-    print(f"    {len(hot)} edges emphasised, {len(faded)} faded, chain captioned beneath")
+    print(f"    {len(hot)} edges emphasized, {len(faded)} faded, chain captioned beneath")
     print()
     print("  run `python examples/make_figures.py` to write examples/figures/ "
           "(tikz + png + compiled pdf)")

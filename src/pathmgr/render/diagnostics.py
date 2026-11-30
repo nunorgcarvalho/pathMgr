@@ -14,7 +14,7 @@ Three kinds of collision are counted separately, because they are not equally ba
 - **label vs node** -- a label over a node's box.
 
 A label overlapping its **own** edge is not counted and is not a defect. That is what the white
-fill is for and how a correctly placed label has always looked; penalising it would make every
+fill is for and how a correctly placed label has always looked; penalizing it would make every
 label flee the edge it annotates.
 
 Rect-versus-rect overlaps are reported as **area**; a label over a path is reported as the **length
@@ -196,7 +196,7 @@ class Extent:
     labels **outward**, which is what grows the bounding box. The better the placer gets at avoiding
     collisions, the more often it inflates the footprint.
 
-    **The absolute centimetres are an estimate; the comparisons are the useful part.** Node and
+    **The absolute centimeters are an estimate; the comparisons are the useful part.** Node and
     label sizes come from :func:`~pathmgr.render.style.text_width`, which is fitted rather than
     exact. Measured against a direct ``\hbox`` of the same ``tikzpicture``, this read 22.246 cm
     where pdflatex measured 23.313 cm -- about 5% low on that figure. So:
@@ -219,7 +219,7 @@ class Extent:
     node_max_x: float
     node_max_y: float
     #: labels and leader endpoints reaching beyond the node span, worst first, as
-    #: ``(label key, centimetres beyond, which side)``
+    #: ``(label key, centimeters beyond, which side)``
     outside: tuple[tuple[tuple[str, str], float, str], ...] = ()
 
     @property
@@ -371,7 +371,7 @@ class Diagnosis:
         """True if there is nothing outstanding. What a figure generator asserts on.
 
         **Advisories deliberately do not affect this.** They are not defects, and a generator that
-        asserts ``.ok`` must not start failing because a figure has two identically-labelled edges
+        asserts ``.ok`` must not start failing because a figure has two identically-labeled edges
         placed differently -- which is often the *correct* outcome.
         """
         return (
@@ -428,7 +428,7 @@ def _consistency_advisories(model, layout, style, placements, texts) -> tuple[st
     It is reported and **not** fixed, and that is a considered choice rather than laziness. On the
     figure that prompted it, the asymmetric layout was the *only* zero-collision configuration and
     every symmetric alternative cost collisions -- so a rule enforcing consistency would have to be
-    "accept collisions to gain symmetry", an editorial judgement that varies per figure and that no
+    "accept collisions to gain symmetry", an editorial judgment that varies per figure and that no
     measurement here can adjudicate. Handing a human the facts is the right shape.
 
     Which is also why the wording says nothing is wrong: a reader who "fixes" every advisory without
@@ -475,7 +475,7 @@ def _consistency_advisories(model, layout, style, placements, texts) -> tuple[st
                 )
         out.append(
             f"{len(entries)} labels read {text!r} but are placed differently ({reason}). "
-            f"Nothing is wrong -- the placer optimised for collisions, and forcing them to match "
+            f"Nothing is wrong -- the placer optimized for collisions, and forcing them to match "
             f"may COST collisions, so measure before changing it.{hint}"
         )
     return tuple(out)
@@ -520,7 +520,7 @@ def diagnose(
 
     ``max_width`` / ``max_height`` declare a size budget in cm -- for a figure that has to fit a
     page. Exceeding it makes the report not ``ok`` and names **which** labels are responsible, so
-    the caller knows which to override. The placer is deliberately **not** made to optimise under
+    the caller knows which to override. The placer is deliberately **not** made to optimize under
     the budget: placing labels under a width constraint is a much larger problem and would trade
     away collision-freedom nobody asked to lose. This reports; the human decides, as with the other
     advisories. Note the extent is estimated -- see :class:`Extent`.

@@ -463,7 +463,7 @@ def relationship_class_pedigree() -> Pedigree:
     classes and supplies the avuncular and grandparent pairs. Separately ``(cx,cy)`` have a child
     ``cw`` who mates ``a``, giving the in-law classes.
 
-    Modelled on ``PATH_CLS_FOUNDERS``/``PATH_CLS_KIDS``/``PATH_CLS_MATINGS`` in the writeup's own
+    Modeled on ``PATH_CLS_FOUNDERS``/``PATH_CLS_KIDS``/``PATH_CLS_MATINGS`` in the writeup's own
     ``figures/make_figures.py``, generalized rather than copied, and extended in one direction: the
     fourth mating ``(r,u)`` and its child ``t`` are not in the script, and they are what give
     ``N_mu = 4``. That matters because step-step siblings will get no simulation leg at all -- too
@@ -521,7 +521,7 @@ def path_example_pedigree() -> Pedigree:
         ``P(A, B) = ( Lin(A,D), M(D,F), Lin(F,I), M(I,L), Lin(L,B) )``
 
     with ``N_lin = 2, 3, 1`` and the two mating chains at ``N_mu = 2`` (a sink, ``N_o = 0``) and
-    ``N_mu = 3`` (a source, ``N_o = 2``). The greyed individuals of the figure -- ``M, N, O, P``
+    ``N_mu = 3`` (a source, ``N_o = 2``). The grayed individuals of the figure -- ``M, N, O, P``
     and ``E`` -- are in the pedigree and matter: they are the other parent at each meiosis, and
     dropping them would turn their children into founders and change every variance downstream.
 
@@ -1241,7 +1241,7 @@ def render_class(name: str, ax=None, style=None, caption: bool = True, legend: b
     :data:`RELATIONSHIP_CLASSES` and the oracle use -- there is deliberately no separate
     vocabulary for figures.
 
-    Why a call rather than a file: a static image of a pedigree is the same class of artefact as a
+    Why a call rather than a file: a static image of a pedigree is the same class of artifact as a
     hand-typed table. It agrees with the model until it quietly does not. Generated at execution
     time from the same object the oracle queried, it cannot drift. (``examples/make_figures.py``
     still writes files, for pathMgr's own documentation and for a LaTeX ``\\input``; those go
