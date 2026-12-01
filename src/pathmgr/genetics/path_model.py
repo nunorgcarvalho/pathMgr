@@ -35,9 +35,16 @@ The spec
     ``{"copath": null}`` (or null) is random mating; otherwise the co-path
     ``{"on": "y", "correlation": "rho_y", "hold": "rho_y"}``.
 ``parameters``, ``basis``
-    Numbers for ``V_A0`` (``V_A`` at equilibrium), ``V_E``, ``rho_y`` (and ``beta_k`` for a motif),
-    used for ``approx`` claims and for depths beyond what is tractable symbolically; and the
-    symbols in which the difference of two sides is simplified.
+    Numbers for ``V_A0`` (``V_A`` at equilibrium), ``V_E``, ``rho_y`` (and ``beta_1``, ``beta_2``,
+    ... for a motif, whose sites count from 1), used for ``approx`` claims and for depths beyond
+    what is tractable symbolically; and the symbols in which the difference of two sides is
+    simplified.
+``index_sets``, ``nodes``
+    ``text`` only: what the model contains (``{"origin": ["m", "p"], "site": [1]}``) and, per node
+    family, the name pattern of its nodes (``{"x_allele": "z{origin}_{individual}"}``).
+``alleles``
+    ``standardized`` or ``unstandardized`` (the default, the document's scale). pathMgr builds
+    only standardized alleles, so a claim about alleles is not evaluated on a motif.
 
 What this module decides, and what it leaves
 --------------------------------------------
@@ -64,12 +71,49 @@ Choices worth knowing about:
 
 Evaluating a claim
 ------------------
-:meth:`PathModel.to_sympy` converts an expression tree with this model's own symbols and nodes.
-A symbol's ``pathmgr`` binding is ``{"symbol": name[, "generation": letter]}`` or
-``{"node": name}``; the individual of a node comes from the sym node's index value (``i``, ``j``,
-``m``, ``p``, ``o``) resolved through ``individuals``. A node leaf is only meaningful inside a
-moment statistic: ``cov``, ``var`` and ``corr`` of linear combinations of nodes become
-``engine.cov``; any other statistic is outside second moments and raises ``Unsupported``.
+:meth:`PathModel.convert` converts an expression tree with this model's own symbols and nodes.
+A symbol's ``pathmgr`` binding is ``{"node": family}``, ``{"symbol": name[, "generation": g]}``
+(``g`` a number: document time; a string: one of the symbol's index letters; ``"eq"``) or
+``{"define": ...}`` (not evaluated). The adapter owns the map from a node family and the symbol's
+indices to node names (:meth:`PathModel.node_expr`):
+
+==================  =======================  ==========================  ========================
+family              ``g_level`` model        ``allele_motif``            ``text`` model
+==================  =======================  ==========================  ========================
+``y``, ``g``, ``e`` ``y_<i>`` ...            ``y_<i>`` ...               ``nodes`` pattern
+``g_perp``          ``s_<i>`` (not founders) ``sum_k beta_k x_perp_k``    ``nodes`` pattern
+``x_allele``        none                     ``z_<mat|pat>_<i>_<k-1>``   ``nodes`` pattern
+``x_perp_allele``   none                     ``s_<mat|pat>_<i>_<k-1>``   ``nodes`` pattern
+``x``               none                     ``z_mat + z_pat``           sum of ``x_allele``
+``x_perp``          none                     ``s_mat + s_pat``           sum of ``x_perp_allele``
+==================  =======================  ==========================  ========================
+
+``<i>`` is the pedigree key (or motif individual) the symbol's individual index names through the
+spec's ``individuals``, an alias, or an accessor ``m(i)``, ``p(i)`` resolved on the model's pedigree;
+sites count from 1 as in the document; origins are ``m`` and ``p``. A node with no individual is
+read at the individual the scenario maps ``i`` to (the second argument of a statistic over pairs at
+``j``), and only a statistic whose ``pairs`` relation is the model's is read at all.
+A node leaf is only meaningful inside a moment statistic: ``cov``, ``var`` and ``corr`` of linear
+combinations of nodes become ``engine.cov``; any other statistic is outside second moments and
+raises ``Unsupported``.
+
+What the model contains
+-----------------------
+:meth:`PathModel.model_generations`, :meth:`~PathModel.model_sites` and
+:meth:`~PathModel.model_origins` are the index values the model has. An unrolled ``g_level`` model
+has its pedigree's founders at document time ``generations_before`` and each later generation one
+more; an allele motif its founders at 0 and children at 1, sites ``1..n_variants`` and origins
+``m``, ``p``; an equilibrium model only ``"eq"``; a text model what its spec declares in
+``index_sets`` (``origin``, ``site``, ``generation``), with ``nodes`` giving, per family, a name
+pattern in ``{individual}``, ``{origin}`` and ``{site}``. A value the model lacks raises
+:class:`~pathmgr.genetics.exprtree.OutsideModel`, which the caller treats as a skipped instance.
+
+Scale of alleles
+----------------
+The document's alleles are centered with variance ``p_k q_k``. The motif's are standardized
+(variance 1/2), so a claim about alleles (the families ``x``, ``x_allele``, ``x_perp``,
+``x_perp_allele``) is ``not_applicable`` on it, with that reason. A text model is standardized
+only if its spec says ``"alleles": "standardized"``.
 """
 
 from __future__ import annotations
@@ -576,16 +620,18 @@ class PathModel:
         pattern = self.node_patterns[fam]
         fields = {f for _, f, _, _ in string.Formatter().parse(pattern) if f}
         values: dict[str, Any] = {"individual": who}
-        for field_name, given, what in (("origin", origin, "origin"), ("site", site, "site")):
+        for field_name, given, what in (("origin", origin, "an origin"), ("site", site, "a site")):
             if field_name not in fields:
                 continue
             if given is None:
-                raise Unsupported(f"node family {fam!r} of this text model needs a {what}")
-            declared = self.declared_sets.get(what)
+                raise Unsupported(f"node family {fam!r} of this text model needs {what}")
+            declared = self.declared_sets.get(field_name)
             if declared is not None:
-                value = _int(given, what) if what == "site" else str(given)
+                value = _int(given, field_name) if field_name == "site" else str(given)
                 if value not in declared:
-                    raise OutsideModel(f"the text model's {what}s are {declared}; {given!r} is not among them")
+                    raise OutsideModel(
+                        f"the text model's {field_name}s are {declared}; {given!r} is not among them"
+                    )
                 given = value
             values[field_name] = given
         unknown = fields - {"individual", "origin", "site"}

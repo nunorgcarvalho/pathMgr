@@ -60,13 +60,16 @@ src/pathmgr/
                         the STATIONARY model; a different object from pedigree.py's unroller
     closed_forms.py     the writeup's own closed forms, hand-transcribed, engine-free BY DESIGN
     records.py          check-result record writer (psgs.check_result/1), no popstatgensim import
-    plan.py             reader of the compiled plan (psgs.plan/1): symbols, scenarios, claims
+    plan.py             reader of the compiled plan (psgs.plan/1): symbols (one per id, older entries
+                        merged), scenarios, claims, generation references
     exprtree.py         expression trees (JSON) to sympy; index sums expanded over a model's sets
     relation_pedigrees.py  a canonical small pedigree per psgs relation name ("mates", ...)
     path_model.py       builder from a path_model scenario spec (pathmgr.path_model/1) ← PathModel;
-                        symbol and node bindings, moment statistics -> engine.cov
+                        symbol and node bindings (the node-family map, accessors m(i)/p(i), the
+                        index values a model contains), moment statistics -> engine.cov
     statements.py       statement evaluators: verdicts on a plan's symbolic claims (holds / violated /
-                        not_applicable), assumptions, diagnosis, chain decomposition ← check_plan;
+                        not_applicable), the instances evaluated, assumptions, diagnosis, chain
+                        decomposition ← check_plan;
                         run as `python -m pathmgr check PLAN -o RESULTS` (src/pathmgr/__main__.py)
 tests/
   conftest.py                 shared helpers: ram_sigma wrapper, canonical() comparison
@@ -90,6 +93,8 @@ tests/
                               popstatgensim needs POPSTATGENSIM_SRC=<checkout>/src (skips without it)
   test_statements.py          verdicts, the numeric path, assumptions, the check command; the end-to-end
                               plan written by popstatgensim needs POPSTATGENSIM_SRC (skips without it)
+  test_plan_reading.py        the plan read as ruled: merged symbols, node families, accessors,
+                              instances, text-model declarations, the allele scale (self-contained)
   test_notebook.py            re-executes the notebook; skips without nbconvert
   fixtures/
     am_equilibrium_handwritten.pmg   superseded encoding, kept as a regression fixture
