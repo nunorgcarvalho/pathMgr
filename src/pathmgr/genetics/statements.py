@@ -14,6 +14,7 @@ For one claim on one ``path_model`` scenario:
 1. The model is built from the scenario's spec (:func:`~.path_model.build_path_model`). A spec
    pathMgr cannot build (:class:`~.path_model.CannotBuild`) is ``not_applicable`` with that
    message; a malformed spec is ``error``.
+   A claim of ``status`` ``todo`` or ``skip`` is not evaluated and gets no record.
 2. The claim's ``for`` letters that range over generations, sites or origins are looped over;
    each combination is one *instance*, evaluated if the model contains it and skipped if not
    (a generation after its last, a site it lacks, a generation the claim's ``on`` dates
@@ -21,15 +22,21 @@ For one claim on one ``path_model`` scenario:
    were evaluated. A claim none of whose instances the model contains is ``not_applicable``,
    as is one that loops over a set the model has none of (sites in a ``g_level`` model).
    Individual letters are not looped: the scenario's ``individuals`` map them, and a pair
-   or relation set names what the compile step already expanded into the scenario.
+   or relation set names what the compile step already expanded into the scenario. A claim
+   with a ``by=site`` statistic is also looped over the model's sites (instance letter ``site``).
 3. Both sides are converted to sympy with the model's own symbols and nodes
    (:meth:`~.path_model.PathModel.to_sympy`); anything outside second moments, a symbol with no
    ``pathmgr`` binding, a conditional statistic and so on raises
-   :class:`~.exprtree.Unsupported`, whose message is the ``not_applicable`` reason.
+   :class:`~.exprtree.Unsupported`, whose message is the ``not_applicable`` reason. A per-generation
+   parameter is read where the claim's ``on_symbol``, else the symbol's ``on``, else the claim's
+   ``on`` says (design 5.8).
 4. ``=``: the difference, resolved to the model's base symbols (an unrolled model's ``V_A_t``
    from ``V_A0``), is simplified. Zero in every element is ``holds`` (flag ``identity``: an
    algebraic identity, not evidence from data); otherwise ``violated``, with the factored
-   difference in ``deviation`` (or, over several elements, in the table).
+   difference in ``deviation`` (or, over several elements, in the table). A claim between the
+   values of nodes (``g_i = g_m(i)/2 + g_p(i)/2 + g_perp_i``, outside any statistic) is an identity
+   between random variables: it holds when ``Var(lhs - rhs)`` and the difference of the means
+   (the nodes are centered) are both zero (design form B).
 5. ``≈``: the exact difference is reported as the neglected term; the verdict comes from a
    numeric comparison at the spec's ``parameters`` within the claim's tolerance (``abs``, ``rel``
    of ``|rhs|``, or ``rel`` of a stated scale ``of``; else the plan's ``tolerance.approx``; else
@@ -87,6 +94,8 @@ _SET_TYPES = {  # a claim's ``for`` type, singular and plural, to the model's in
 }
 _LETTER = re.compile(r"^[A-Za-z][A-Za-z0-9]*'*$")
 _HOLDING = ("holds", "by_construction", "assumed")
+#: the instance letter of a claim whose statistic is per site (``by=site``), as the record shows it
+BY_SITE = "site"
 
 
 try:  # the package has no __version__ today; read the installed metadata when there is one
@@ -108,10 +117,11 @@ class _NotApplicable(Exception):
 # the plan level
 # ======================================================================================
 def check_plan(plan: Plan, claims: Iterable[str] | None = None) -> list[CheckResult]:
-    """Result records for every claim of ``plan`` that lists ``symbolic`` among its methods.
+    """Result records for every active claim of ``plan`` that lists ``symbolic`` among its methods.
 
     One record per (claim, ``path_model`` scenario). A symbolic claim with no such scenario gets
-    one ``not_applicable`` record. ``claims`` restricts the run to those labels.
+    one ``not_applicable`` record. A claim of ``status`` ``todo`` or ``skip`` gets none: the
+    translation says it is not checkable yet. ``claims`` restricts the run to those labels.
     """
     wanted = None if claims is None else set(claims)
     out: list[CheckResult] = []
@@ -241,6 +251,8 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
     pm = build_path_model(sc.spec_for(), plan.scenarios)
     letters, elements = _elements(pm, claim)
     on = ((claim.options or {}).get("on") or {}).get("generation")
+    on_symbol = (claim.options or {}).get("on_symbol")
+    value_identity = False
     tolerance = _tolerance(plan, claim, messages) if approx else None
     if approx and not pm.parameters and not pm.numeric_build:
         raise _NotApplicable(
@@ -258,16 +270,28 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
     for env in elements:
         seen: list[tuple[str, str, str]] = []
         try:
-            lhs = _convert(pm, claim.lhs, plan, env, seen, on)
+            lhs = _convert(pm, claim.lhs, plan, env, seen, on, on_symbol, values=True)
             date = pm.last_date
-            rhs = _convert(pm, claim.rhs, plan, env, seen, on)
+            rhs = _convert(pm, claim.rhs, plan, env, seen, on, on_symbol, values=True)
             _check_date(pm, on, env, date, pm.last_date)
         except OutsideModel as why:
             skipped.append(f"{_env_label(env) or 'the claim'}: {why}")
             continue
         evaluated.append(env)
-        diff = sp.factor(pm.reduce(lhs - rhs))
-        zero = sp.simplify(diff) == 0
+        if _has_nodes(lhs - rhs):
+            # an identity between the values of nodes (design form B): the two sides are the
+            # same random variable when their difference has variance zero and mean zero
+            if not exact:
+                raise _NotApplicable("an approximate identity between node values is not evaluated")
+            value_identity = True
+            variance, constant = pm.value_variance(lhs - rhs)
+            diff = sp.factor(pm.reduce(variance, canonical=True))
+            zero = sp.simplify(diff) == 0 and sp.simplify(pm.reduce(constant, canonical=True)) == 0
+            if sp.simplify(constant) != 0:
+                diff = sp.factor(pm.reduce(constant, canonical=True))
+        else:
+            diff = sp.factor(pm.reduce(lhs - rhs, canonical=True))
+            zero = sp.simplify(diff) == 0
         label = _env_label(env)
         row = {"element": label} if label else {}
         if exact:
@@ -307,6 +331,11 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
         if skipped:
             fields["messages"].append("instances outside the model, not evaluated: " + "; ".join(skipped[:6]))
     single = len(evaluated) == 1 and not evaluated[0]
+    if value_identity:
+        fields["messages"].append(
+            "an identity between node values, checked as Var(lhs - rhs) = 0 with mean zero; a "
+            "violation's deviation is Var(lhs - rhs), or the difference of the means"
+        )
     if exact:
         if worst == "holds":
             fields["flags"].append("identity")
@@ -346,6 +375,10 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
     return worst, fields
 
 
+def _has_nodes(expr: sp.Expr) -> bool:
+    return any(s.name.startswith("node::") for s in expr.free_symbols)
+
+
 def _outside_basis(pm: PathModel, diff) -> list[str]:
     if diff is None or not pm.basis:
         return []
@@ -378,6 +411,13 @@ def _elements(pm: PathModel, claim: Claim) -> tuple[list[str], list[dict]]:
     allowed = _generation_filter(claim)
     names: list[str] = []
     values: list[list] = []
+    if _by_site(claim.lhs) or _by_site(claim.rhs):
+        # a per-site statistic (``var(x; by=site)``): the claim is one statement per site
+        sites = pm.model_sites()
+        if isinstance(sites, str):
+            raise Unsupported("the claim is per site (by=site); " + sites)
+        names.append(BY_SITE)
+        values.append(list(sites))
     for letter, type_name in claim.for_.items():
         kind = _SET_TYPES.get(str(type_name))
         if kind not in sets or not _LETTER.match(str(letter)):
@@ -392,6 +432,17 @@ def _elements(pm: PathModel, claim: Claim) -> tuple[list[str], list[dict]]:
     if not names:
         return [], [{}]
     return names, [dict(zip(names, combo)) for combo in itertools.product(*values)]
+
+
+def _by_site(tree: Any) -> bool:
+    """Does a statistic in ``tree`` carry ``by=site``?"""
+    if isinstance(tree, list):
+        return any(_by_site(x) for x in tree)
+    if not isinstance(tree, dict):
+        return False
+    if tree.get("type") == "stat" and str((tree.get("options") or {}).get("by", "")).lower() in ("site", "sites"):
+        return True
+    return any(_by_site(v) for v in tree.values() if isinstance(v, (dict, list)))
 
 
 def _check_date(pm: PathModel, on: Any, env: dict, *dates: int | None) -> None:
@@ -411,8 +462,13 @@ def _env_label(env: dict) -> str:
     return ", ".join(f"{k}={v}" for k, v in env.items())
 
 
-def _convert(pm: PathModel, tree: dict, plan: Plan, env: dict, seen: list, on: Any = None) -> sp.Expr:
-    """``tree`` as a sympy expression, noting each cov or var of two single nodes in ``seen``."""
+def _convert(pm: PathModel, tree: dict, plan: Plan, env: dict, seen: list, on: Any = None,
+             on_symbol: dict | None = None, values: bool = False) -> sp.Expr:
+    """``tree`` as a sympy expression, noting each cov or var of two single nodes in ``seen``.
+
+    The implicit per-site letter (:data:`BY_SITE`) of a ``by=site`` claim is passed as the site
+    to read the statistic at, not as a letter of the claim.
+    """
 
     def observe(kind: str, nodes: list) -> None:
         if kind in ("cov", "var") and None not in nodes and len(nodes) == (2 if kind == "cov" else 1):
@@ -420,7 +476,10 @@ def _convert(pm: PathModel, tree: dict, plan: Plan, env: dict, seen: list, on: A
             if pair not in seen:
                 seen.append(pair)
 
-    return pm.convert(tree, plan.symbols, env, relation_sets=plan.raw.get("relation_sets"), on=on, observe=observe)
+    env = dict(env)
+    by_site = env.pop(BY_SITE, None)
+    return pm.convert(tree, plan.symbols, env, relation_sets=plan.raw.get("relation_sets"), on=on,
+                      observe=observe, by_site=by_site, values=values, on_symbol=on_symbol)
 
 
 # -- tolerance -------------------------------------------------------------------------------

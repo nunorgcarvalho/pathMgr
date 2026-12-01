@@ -43,8 +43,9 @@ The spec
     ``text`` only: what the model contains (``{"origin": ["m", "p"], "site": [1]}``) and, per node
     family, the name pattern of its nodes (``{"x_allele": "z{origin}_{individual}"}``).
 ``alleles``
-    ``standardized`` or ``unstandardized`` (the default, the document's scale). pathMgr builds
-    only standardized alleles, so a claim about alleles is not evaluated on a motif.
+    ``unstandardized`` (the default, the document's scale: centered alleles of variance
+    ``p_k q_k``) or ``standardized``. A motif is built on the scale asked for; a text model says
+    which scale its alleles are on.
 
 What this module decides, and what it leaves
 --------------------------------------------
@@ -74,8 +75,10 @@ Evaluating a claim
 :meth:`PathModel.convert` converts an expression tree with this model's own symbols and nodes.
 A symbol's ``pathmgr`` binding is ``{"node": family}``, ``{"symbol": name[, "generation": g]}``
 (``g`` a number: document time; a string: one of the symbol's index letters; ``"eq"``) or
-``{"define": ...}`` (not evaluated). The adapter owns the map from a node family and the symbol's
-indices to node names (:meth:`PathModel.node_expr`):
+``{"define": {"tree": ..., "source": ...}}`` (a definition for this tool only, substituted into the
+tree before it is read, as psgs's ``Plan.substitute_for`` does; see :func:`substitute_definitions`).
+The adapter owns the map from a node family and the symbol's indices to node names
+(:meth:`PathModel.node_expr`):
 
 ==================  =======================  ==========================  ========================
 family              ``g_level`` model        ``allele_motif``            ``text`` model
@@ -86,6 +89,8 @@ family              ``g_level`` model        ``allele_motif``            ``text`
 ``x_perp_allele``   none                     ``s_<mat|pat>_<i>_<k-1>``   ``nodes`` pattern
 ``x``               none                     ``z_mat + z_pat``           sum of ``x_allele``
 ``x_perp``          none                     ``s_mat + s_pat``           sum of ``x_perp_allele``
+``x_founder``       none                     none                        ``nodes`` pattern
+``x_perp_founder``  none                     none                        ``nodes`` pattern
 ==================  =======================  ==========================  ========================
 
 ``<i>`` is the pedigree key (or motif individual) the symbol's individual index names through the
@@ -93,9 +98,13 @@ spec's ``individuals``, an alias, or an accessor ``m(i)``, ``p(i)`` resolved on 
 sites count from 1 as in the document; origins are ``m`` and ``p``. A node with no individual is
 read at the individual the scenario maps ``i`` to (the second argument of a statistic over pairs at
 ``j``), and only a statistic whose ``pairs`` relation is the model's is read at all.
-A node leaf is only meaningful inside a moment statistic: ``cov``, ``var`` and ``corr`` of linear
+A node leaf is meaningful inside a moment statistic: ``cov``, ``var`` and ``corr`` of linear
 combinations of nodes become ``engine.cov``; any other statistic is outside second moments and
-raises ``Unsupported``.
+raises ``Unsupported``. Outside a statistic it is a value, and a claim between values (an identity
+such as ``eq:g-transmit``) is read with ``values=True`` and judged by :meth:`PathModel.value_variance`.
+A node indexed by a generation (``x_perp^(t+1)``) must be an individual of that generation, or the
+instance is outside the model. A statistic with ``by=site`` is read once per site of the model,
+with the site filling every symbol whose site index the tree leaves out.
 
 What the model contains
 -----------------------
@@ -110,10 +119,15 @@ pattern in ``{individual}``, ``{origin}`` and ``{site}``. A value the model lack
 
 Scale of alleles
 ----------------
-The document's alleles are centered with variance ``p_k q_k``. The motif's are standardized
-(variance 1/2), so a claim about alleles (the families ``x``, ``x_allele``, ``x_perp``,
-``x_perp_allele``) is ``not_applicable`` on it, with that reason. A text model is standardized
-only if its spec says ``"alleles": "standardized"``.
+The document's alleles are centered with variance ``p_k q_k`` (design section 7). A motif built
+from a spec is on that scale unless the spec asks for ``"alleles": "standardized"``, and its
+symbols include ``p_k``, ``q_k`` (sites from 1; ``q_k`` is ``1 - p_k`` when two sides are compared)
+and, per generation, ``D_nongametic_k_l`` and ``D_gametic_k_l`` (the document's ``D_{k/l}`` and
+``D_{kl}``), read off the model at that generation's individuals (:meth:`PathModel.symbol`). On a
+standardized model (a motif that asks for it, or a text model whose spec says so) the variance
+or covariance of alleles (the families in :data:`ALLELE_FAMILIES`) is ``not_applicable``, with
+that reason, never evaluated with ``2 p_k q_k`` read as 1; a correlation of alleles is scale-free
+and is read.
 """
 
 from __future__ import annotations
@@ -159,11 +173,21 @@ _NODE = "node::"
 #: document's symbols: ``y``, ``g``, ``e`` and ``g_perp`` (the segregation residual of the
 #: genetic value) of an individual; ``x_allele`` and ``x_perp_allele`` (an allele and its
 #: segregation residual) of an individual, site and origin; ``x`` and ``x_perp``, the genotype and
-#: its residual, which are the sums of the two allele nodes
-NODE_FAMILIES = ("y", "g", "e", "g_perp", "x", "x_allele", "x_perp", "x_perp_allele")
+#: its residual, which are the sums of the two allele nodes; ``x_founder`` and ``x_perp_founder``
+#: (the document's founder allele and its residual, whose correlations are IBD probabilities),
+#: which only a text model that declares them has
+NODE_FAMILIES = ("y", "g", "e", "g_perp", "x", "x_allele", "x_perp", "x_perp_allele",
+                 "x_founder", "x_perp_founder")
 #: the families that are values of alleles, and so depend on the scale of the model's alleles
-ALLELE_FAMILIES = ("x", "x_allele", "x_perp", "x_perp_allele")
+ALLELE_FAMILIES = ("x", "x_allele", "x_perp", "x_perp_allele", "x_founder", "x_perp_founder")
+#: allele families a text model may declare a pattern for, by origin: the genotype-level family
+#: each sums into (``x``, ``x_perp``)
+_ALLELE_PARTS = {"x": "x_allele", "x_perp": "x_perp_allele"}
 _FAMILY_ALIASES = {"z": "x_allele"}   # the node prefix of an allele, accepted as a family name
+_NO_FOUNDER_ALLELES = (
+    "node family {fam!r} (the document's founder alleles, whose correlations are IBD "
+    "probabilities) is not in {kind}; only a text model that declares a pattern for it has them"
+)
 #: the symbols whose value differs from one generation of an unrolled model to the next
 _PER_GENERATION = ("V_A", "V_P", "V_Y", "rho_g", "mu", "h2")
 _ACCESSOR = re.compile(r"^([A-Za-z]+)\((.+)\)$")
@@ -395,6 +419,7 @@ class PathModel:
     correlation: str = "rho_y"
     basis: tuple[str, ...] = ()
     _engine: RAMEngine | None = field(default=None, repr=False, compare=False)
+    _off_scale: set = field(default_factory=set, repr=False, compare=False)
     _dates: list = field(default_factory=list, repr=False, compare=False)
     last_date: int | None = field(default=None, repr=False, compare=False)
 
@@ -433,7 +458,9 @@ class PathModel:
         """
         text = str(letter).strip()
         hit = _ACCESSOR.match(text)
-        if hit and hit.group(1) in _PARENT_OF:
+        # an accessor the scenario maps itself ("m(i)": "mom") is looked up like a letter, which is
+        # how a model with no pedigree (a text model) can still name a parent
+        if hit and hit.group(1) in _PARENT_OF and text not in self.individuals:
             return self.parent_of(self.resolve_individual(hit.group(2)), _PARENT_OF[hit.group(1)])
         seen: list[str] = []
         current = text
@@ -548,6 +575,8 @@ class PathModel:
             if self.pedigree.individuals[who].is_founder:
                 raise Unsupported(f"{who!r} is a founder of the pedigree; it has no segregation residual")
             name = f"s_{who}"
+        elif fam in ("x_founder", "x_perp_founder"):
+            raise Unsupported(_NO_FOUNDER_ALLELES.format(fam=fam, kind="a g_level model"))
         else:
             raise Unsupported(
                 f"node family {fam!r} does not exist in a g_level model (y, g, e and g_perp do); "
@@ -581,6 +610,8 @@ class PathModel:
         N = lambda name: sp.Symbol(_NODE + name)  # noqa: E731
         if fam in ("y", "g", "e"):
             return N(getattr(motif, fam)(who))
+        if fam in ("x_founder", "x_perp_founder"):
+            raise Unsupported(_NO_FOUNDER_ALLELES.format(fam=fam, kind="an allele motif"))
         if fam == "g_perp":
             if who not in motif.children:
                 raise Unsupported(f"{who!r} is a founder of the allele motif; it has no segregation residuals")
@@ -627,7 +658,7 @@ class PathModel:
                 raise Unsupported(f"node family {fam!r} of this text model needs {what}")
             declared = self.declared_sets.get(field_name)
             if declared is not None:
-                value = _int(given, field_name) if field_name == "site" else str(given)
+                value = _int(given, field_name) if field_name == "site" else _declared_origin(given, declared)
                 if value not in declared:
                     raise OutsideModel(
                         f"the text model's {field_name}s are {declared}; {given!r} is not among them"
@@ -701,21 +732,10 @@ class PathModel:
                 "V_A0": 2 * b.V_K,
             }
         elif isinstance(b, AlleleMotif):
-            if eq:
-                raise OutsideModel("equilibrium is not in an allele motif; it has a base generation and its children")
-            if generation is not None and self._generation_index(generation) > 1:
-                raise OutsideModel(f"generation {generation} is beyond the allele motif's generations 0 and 1")
-            table = {
-                "V_A0": b.V_A, "V_A": b.V_A, "V_E": b.V_E, "V_P": b.V_P, "V_Y": b.V_P,
-                "rho_y": b.rho_y, "rho_g": b.rho_g, "mu": b.mu,
-            }
-            if generation is not None and self._generation_index(generation) == 1 and name in _PER_GENERATION:
-                raise OutsideModel(
-                    f"{name} at generation 1 of an allele motif is not carried by the model: it holds "
-                    "the base population's parameters"
-                )
-            for k, beta in enumerate(b.betas):
-                table[f"beta_{k + 1}"] = beta  # the document's sites count from 1
+            value = self._motif_symbol(b, name, generation)
+            if value is not None:
+                return value
+            table = {}
         else:
             table = {}
         if name in table:
@@ -723,6 +743,82 @@ class PathModel:
         if self._known(name):
             return self.model.sym(name)
         raise Unsupported(f"the path model has no symbol {name!r}")
+
+    def _motif_symbol(self, b: AlleleMotif, name: str, generation: Any) -> sp.Expr | None:
+        """A symbol of the allele motif, or None when the motif has no object by that name.
+
+        Constant: ``V_A0`` (``sum_k 2 p_k q_k beta_k^2``, or ``sum_k beta_k^2`` standardized),
+        ``V_E``, ``rho_y``, and per site (counting from 1) ``beta_k``, ``p_k``, ``q_k``. Per
+        generation, read off the model at the individuals of that generation (founders 0): ``V_A``,
+        ``V_Y`` (``V_P``), ``h2``; ``rho_g`` and ``mu`` where that generation mates; and the
+        disequilibrium coefficients ``D_nongametic_k_l`` (``Cov[x^(m)_k, x^(p)_l]``, the document's
+        ``D_{k/l}``) and ``D_gametic_k_l`` (``Cov[x^(u)_k, x^(u)_l]``, ``D_{kl}``). A per-generation
+        value must be the same for every individual of the generation, or it is not a property of
+        the generation and is not read.
+        """
+        if generation == "eq":
+            raise OutsideModel("equilibrium is not in an allele motif; it has a base generation and its descendants")
+        t = self._generation_index(generation)
+        last = b.n_generations
+        if t > last:
+            raise OutsideModel(f"generation {t} is beyond the allele motif's generations 0..{last}")
+        static = {"V_A0": b.V_A, "V_E": b.V_E, "rho_y": b.rho_y}
+        for k, beta in enumerate(b.betas):
+            static[f"beta_{k + 1}"] = beta  # the document's sites count from 1
+        for k, (pk, qk) in enumerate(zip(b.p, b.q)):
+            static[f"p_{k + 1}"], static[f"q_{k + 1}"] = pk, qk
+        if name in static:
+            return static[name]
+        if name in ("p_k", "q_k") or re.fullmatch(r"[pq]_\d+", name):
+            if not b.p:
+                raise Unsupported(
+                    f"symbol {name!r}: this allele motif's alleles are standardized (variance 1/2), "
+                    "so it has no allele frequencies"
+                )
+            raise OutsideModel(f"symbol {name!r} names a site outside the motif's sites 1..{b.n_variants}")
+        eng = self.engine
+        if name in ("V_A", "V_P", "V_Y", "h2", "rho_g", "mu"):
+            if t == 0:
+                return {"V_A": b.V_A, "V_P": b.V_P, "V_Y": b.V_P, "h2": b.V_A / b.V_P,
+                        "rho_g": b.rho_g, "mu": b.mu}[name]
+            V_A = self._per_generation(b, t, name, lambda w: eng.var(b.g(w)))
+            V_Y = self._per_generation(b, t, name, lambda w: eng.var(b.y(w)))
+            if name in ("rho_g", "mu"):
+                couple = next((c for c in b.couples if b.generation[c[0]] == t), None)
+                if couple is None:
+                    raise OutsideModel(f"{name} at generation {t}: that generation of the motif does not mate")
+                if name == "mu":
+                    return b.rho_y / V_Y
+                return sp.cancel(sp.together(eng.cov(b.g(couple[0]), b.g(couple[1])) / V_A))
+            return {"V_A": V_A, "V_P": V_Y, "V_Y": V_Y, "h2": V_A / V_Y}[name]
+        hit = re.fullmatch(r"D_(nongametic|gametic)_(\d+)_(\d+)", name)
+        if hit:
+            if generation is None:
+                raise Unsupported(f"symbol {name!r} is per generation, and its binding names none")
+            k, l = int(hit.group(2)), int(hit.group(3))
+            for site in (k, l):
+                if not 1 <= site <= b.n_variants:
+                    raise OutsideModel(f"site {site} is outside the motif's sites 1..{b.n_variants}")
+            k, l = k - 1, l - 1
+            if hit.group(1) == "nongametic":   # across the gametes, both ways round
+                pairs = (("mat", "pat"), ("pat", "mat"))
+            else:                              # within either gamete
+                pairs = (("mat", "mat"), ("pat", "pat"))
+            values = [lambda w, u=u, v=v: eng.cov(b.z(w, u, k), b.z(w, v, l)) for u, v in pairs]
+            return self._per_generation(b, t, name, *values)
+        return None
+
+    def _per_generation(self, b: AlleleMotif, t: int, name: str, *readings) -> sp.Expr:
+        """One value per generation: every reading at every individual of generation ``t`` agrees."""
+        found = [sp.cancel(sp.together(read(w))) for w in b.individuals_at(t) for read in readings]
+        first = found[0]
+        for other in found[1:]:
+            if sp.simplify(other - first) != 0:
+                raise Unsupported(
+                    f"{name} at generation {t} differs between the motif's individuals of that "
+                    "generation, so it is not a property of the generation"
+                )
+        return first
 
     # -- parameters, basis ---------------------------------------------------------------
     def numeric(self, expr: sp.Expr) -> sp.Expr:
@@ -743,15 +839,22 @@ class PathModel:
             expr = expr.subs(self.built.recursion_substitutions())
         return expr.subs(values)
 
-    def reduce(self, expr: sp.Expr) -> sp.Expr:
-        """``expr`` in the base symbols: an unrolled model's ``V_A_t`` resolved from ``V_A0``."""
+    def reduce(self, expr: sp.Expr, canonical: bool = False) -> sp.Expr:
+        """``expr`` in the base symbols: an unrolled model's ``V_A_t`` resolved from ``V_A0``.
+
+        ``canonical`` also writes a motif's ``q_k`` as ``1 - p_k``, for comparing two sides; the
+        default keeps the document's ``p_k q_k`` for display.
+        """
         if isinstance(self.built, UnrolledModel) and not self.numeric_build:
             expr = expr.subs(self.built.recursion_substitutions())
+        if canonical and isinstance(self.built, AlleleMotif) and self.built.p:
+            # biallelic: q_k is shorthand for 1 - p_k, so a side that writes either form compares
+            expr = expr.subs({q: 1 - p for p, q in zip(self.built.p, self.built.q)})
         return sp.cancel(sp.together(expr))
 
     def difference_is_zero(self, lhs: sp.Expr, rhs: sp.Expr) -> bool:
         """Does ``lhs - rhs`` simplify to zero in this model's base symbols?"""
-        return sp.simplify(self.reduce(lhs - rhs)) == 0
+        return sp.simplify(self.reduce(lhs - rhs, canonical=True)) == 0
 
     # -- index sets for sums -------------------------------------------------------------
     def index_sets(self) -> dict[str, Any]:
@@ -792,16 +895,22 @@ class PathModel:
 
     # -- evaluating trees ----------------------------------------------------------------
     def symbol_resolver(self, symbols: Mapping[str, Any] | None = None, *,
-                        env: Mapping[str, Any] | None = None, on: Any = None):
+                        env: Mapping[str, Any] | None = None, on: Any = None,
+                        by_site: Any = None, on_symbol: Mapping[str, Any] | None = None):
         """The ``symbol`` callback of :func:`to_sympy` for this model.
 
         ``symbols`` maps a symbol id to its plan entry (``PlanSymbol``): its ``pathmgr`` binding
         and the index types that say which index of a node is the individual, the site, the
         origin. A bound generation is a number (document time), an index letter or ``"eq"``; a
-        symbol that is per generation and names none is measured where its own ``on`` in the
-        symbol table says (a number, ``"eq"`` or an expression in ``env``'s letters), and in an
-        unrolled model of several generations that says nothing it is outside what pathMgr
-        can read. (``on``, the claim's own, is not used: it dates the statistic, not a parameter.)
+        symbol that is per generation and names none is measured where design 5.8 says, in order
+        of precedence: the claim's ``on_symbol`` entry for the symbol, the symbol's own ``on`` in
+        the symbol table, the claim's ``on`` (each a number, ``"eq"`` or an expression in
+        ``env``'s letters). In an unrolled model of several generations where none of the three
+        says, it is outside what pathMgr can read.
+
+        ``by_site`` is the site a claim with a ``by=site`` statistic is being read at: a symbol
+        whose site index the tree leaves out (``x``, ``p``, ``beta`` in ``var(x; by=site) =
+        2 p q``) is read there.
         """
         env = dict(env or {})
 
@@ -814,32 +923,41 @@ class PathModel:
             binding = getattr(entry, "pathmgr", None) if entry is not None else {"symbol": name}
             if not binding:
                 raise Unsupported(f"symbol {name!r} has no pathmgr binding")
+            if by_site is not None:
+                types = getattr(entry, "indices", {}) or {}
+                indices = {**{k: by_site for k, ty in types.items() if ty == "site" and k not in indices},
+                           **indices}
+            if "define" in binding:
+                # the pre-pass substitutes every definition; one left here could not be read
+                raise Unsupported(f"symbol {name!r}: its pathmgr definition is not an expression tree")
             if "symbol" in binding and binding["symbol"] in NODE_FAMILIES and "generation" not in binding:
                 binding = {"node": binding["symbol"]}  # an older plan binds g and e as symbols
             if "node" in binding:
                 return self._node_leaf(binding["node"], indices, role, getattr(entry, "indices", {}))
             if "symbol" in binding:
                 target = _templated(binding["symbol"], indices)
-                gen = self._bound_generation(name, binding, indices, entry, env, on, target)
+                gen = self._bound_generation(name, binding, indices, entry, env, on, target, on_symbol)
                 return self.symbol(target, gen)
             raise Unsupported(f"symbol {name!r}: unrecognized pathmgr binding {binding!r}")
 
         return resolve
 
-    def _bound_generation(self, name, binding, indices, entry, env, on, target) -> Any:
+    def _bound_generation(self, name, binding, indices, entry, env, on, target, on_symbol=None) -> Any:
         ref = generation_ref(binding)
         if ref is None:
             if target not in _PER_GENERATION or self.stationary:
                 return None
-            where = (getattr(entry, "on", None) or {}).get("generation")
-            if where is not None:
-                return _evaluated_generation(where, env)
+            # design 5.8: the claim's on_symbol, then the symbol's own on, then the claim's on
+            for source in (((on_symbol or {}).get(name) or {}).get("generation"),
+                           (getattr(entry, "on", None) or {}).get("generation"),
+                           on):
+                if source is not None:
+                    return _evaluated_generation(source, env)
             if isinstance(self.built, UnrolledModel) and len(self.built.V_A) > 1:
-                # the claim's own `on` dates its statistic (a pair by its younger member), not a
-                # parameter: the symbol table's `on` says where a parameter is measured
                 raise Unsupported(
                     f"symbol {name!r} is per generation in this unrolled model, and neither its "
-                    "binding nor its `on` in the symbol table says which generation"
+                    "binding, the claim's on_symbol, its `on` in the symbol table nor the "
+                    "claim's `on` says which generation"
                 )
             return None
         if ref.kind == "time":
@@ -857,12 +975,6 @@ class PathModel:
 
     def _node_leaf(self, node: str, indices: dict, role: str | None, types: Mapping[str, str]) -> sp.Expr:
         family = self._family(node)
-        if family in ALLELE_FAMILIES and self.allele_scale == "standardized":
-            raise Unsupported(
-                f"the claim is about alleles ({node!r}), and this path model's alleles are "
-                "standardized (variance 1/2 each); the document's alleles are centered with "
-                "variance p_k q_k, so the claim is not evaluated on it"
-            )
 
         def pick(kind: str) -> Any:
             letters = [k for k, ty in types.items() if ty == kind and k in indices]
@@ -890,15 +1002,30 @@ class PathModel:
                     "document letter pathMgr can resolve"
                 )
             individual = role  # the member of a pair, y[j]: the letter j resolves through individuals
-        return self.node_expr(family, individual, site, origin)
+        expr = self.node_expr(family, individual, site, origin)
+        generation = pick("generation")
+        if generation is not None:
+            # a node indexed by its generation (x_perp^(t+1)) must be an individual of it
+            when = self.document_time(self.resolve_individual("i" if individual is None else individual))
+            if when is not None and _is_int(generation) and int(generation) != when:
+                raise OutsideModel(
+                    f"node {node!r} at generation {generation}: the model's individual is at "
+                    f"generation {when}"
+                )
+        if family in ALLELE_FAMILIES and self.allele_scale == "standardized":
+            self._off_scale.update(s.name for s in expr.free_symbols if s.name.startswith(_NODE))
+        return expr
 
-    def stat_resolver(self, relation_sets: Mapping[str, Any] | None = None, observe=None):
+    def stat_resolver(self, relation_sets: Mapping[str, Any] | None = None, observe=None,
+                      by_site: Any = None):
         """The ``stat`` callback of :func:`to_sympy`: ``cov``, ``var``, ``corr`` of nodes.
 
         A statistic over ``pairs=R`` is read at the pair ``(i, j)`` when ``R`` is the model's
         relation (or a relation set that contains it) and is otherwise outside what the model
         contains. ``observe(kind, nodes)`` is called with the single node of each argument (or
-        None) before a statistic is evaluated.
+        None) before a statistic is evaluated. ``by=site`` is read at ``by_site`` (the caller loops
+        over the model's sites). The variance or covariance of alleles of a model whose alleles
+        are not on the document's scale is refused; their correlation is scale-free and is read.
         """
 
         def nodes_of(arg: sp.Expr) -> dict[str, sp.Expr]:
@@ -928,8 +1055,13 @@ class PathModel:
             if options.get("given"):
                 raise Unsupported("a conditional statistic is outside second moments")
             for key in options:
+                if key == "by" and str(options["by"]).strip().lower() in ("site", "sites") \
+                        and by_site is not None:
+                    continue
                 if key not in ("pairs", "symmetrize", "aggregate"):
-                    raise Unsupported(f"statistic option {key!r} is not evaluated by pathMgr")
+                    raise Unsupported(f"statistic option {key!r}"
+                                      + (f" = {options[key]!r}" if key == "by" else "")
+                                      + " is not evaluated by pathMgr")
             if options.get("pairs") is not None:
                 self._check_pairs(options["pairs"], relation_sets)
             if observe is not None:
@@ -938,6 +1070,16 @@ class PathModel:
                     gens = [s for s in a.free_symbols if s.name.startswith(_NODE)]
                     single.append(gens[0].name[len(_NODE):] if len(gens) == 1 and a == gens[0] else None)
                 observe(kind, single)
+            if kind in ("var", "cov"):
+                scaled = sorted({s.name[len(_NODE):] for a in args for s in a.free_symbols} & {
+                    n[len(_NODE):] for n in self._off_scale})
+                if scaled:
+                    raise Unsupported(
+                        f"the claim is about the {kind} of alleles ({', '.join(scaled)}), and this "
+                        f"path model's alleles are standardized ({self._scale_detail()}); the "
+                        "document's alleles are centered with variance p_k q_k, so it is not "
+                        "evaluated on it (a correlation of alleles is scale-free and would be)"
+                    )
             if kind == "var" and len(args) == 1:
                 return covariance(args[0], args[0])
             if kind == "cov" and len(args) == 2:
@@ -954,7 +1096,8 @@ class PathModel:
 
     def convert(self, tree: dict, symbols: Mapping[str, Any] | None = None,
                 env: Mapping[str, Any] | None = None, *, relation_sets: Mapping[str, Any] | None = None,
-                on: Any = None, observe=None) -> sp.Expr:
+                on: Any = None, observe=None, by_site: Any = None, values: bool = False,
+                on_symbol: Mapping[str, Any] | None = None) -> sp.Expr:
         """An expression tree as a sympy expression over this model's symbols.
 
         ``symbols`` is the plan's symbol table (``Plan.symbols``); ``env`` binds the claim's
@@ -963,22 +1106,143 @@ class PathModel:
         second argument of a statistic over pairs). After the call :attr:`last_date` is the
         document time of the individuals the tree used (a pair is dated by its younger member),
         or None.
+
+        Symbols whose ``pathmgr`` binding is a definition (``{"define": {"tree": ...}}``) are
+        first replaced by their trees (:func:`substitute_definitions`). ``by_site`` reads a
+        ``by=site`` statistic at that site. With ``values`` a node may stand outside a moment
+        statistic, as in an identity between the values of nodes (``g_i = g_m/2 + g_p/2 +
+        g_perp_i``); the result is then linear in symbols named ``node::<name>``, which
+        :meth:`value_variance` reads.
         """
         self._dates = []
+        tree = substitute_definitions(tree, symbols)
         tree = _with_default_roles(tree, symbols)
         expr = to_sympy(
-            tree, symbol=self.symbol_resolver(symbols, env=env, on=on),
-            stat=self.stat_resolver(relation_sets, observe), env=env, index_sets=self.index_sets(),
+            tree, symbol=self.symbol_resolver(symbols, env=env, on=on, by_site=by_site,
+                                              on_symbol=on_symbol),
+            stat=self.stat_resolver(relation_sets, observe, by_site=by_site), env=env,
+            index_sets=self.index_sets(),
         )
-        if any(s.name.startswith(_NODE) for s in expr.free_symbols):
+        if not values and any(s.name.startswith(_NODE) for s in expr.free_symbols):
             raise Unsupported("a model node used outside a moment statistic")
         self.last_date = max(self._dates) if self._dates else None
         return expr
+
+    def value_variance(self, expr: sp.Expr) -> tuple[sp.Expr, sp.Expr]:
+        """``(Var[expr], constant)`` of a linear combination of nodes from :meth:`convert`.
+
+        An identity between node values holds when both are zero: the two sides differ by a
+        variable of variance zero and mean zero. The constant is what is left once every node is
+        set to zero (the nodes are centered).
+        """
+        nodes = sorted((s for s in expr.free_symbols if s.name.startswith(_NODE)), key=str)
+        expanded = sp.expand(expr)
+        constant = expanded.subs({n: 0 for n in nodes})
+        coeffs: dict[str, sp.Expr] = {}
+        for n in nodes:
+            c = expanded.coeff(n)
+            if any(s.name.startswith(_NODE) for s in c.free_symbols) or expanded.has(n**2):
+                raise Unsupported("an identity between node values that is not linear in the nodes")
+            coeffs[n.name[len(_NODE):]] = c
+        variance = sp.Integer(0)
+        for x, cx in coeffs.items():
+            for y, cy in coeffs.items():
+                variance += cx * cy * self.cov(x, y)
+        return variance, constant
+
+    def _scale_detail(self) -> str:
+        if isinstance(self.built, AlleleMotif):
+            return "variance 1/2 each"
+        return "the spec says so"
 
     def to_sympy(self, tree: dict, symbols: Mapping[str, Any] | None = None,
                  env: Mapping[str, Any] | None = None) -> sp.Expr:
         """:meth:`convert` with the defaults: the plan's symbols and the claim's ``for`` letters."""
         return self.convert(tree, symbols, env)
+
+
+_ROLE_ACCESSOR = {"mother": "m(i)", "father": "p(i)"}
+
+
+def _definition_tree(name: str, entry: Any) -> dict | None:
+    """The expression tree of a symbol whose ``pathmgr`` binding is a definition, else None.
+
+    The compiled form is ``{"define": {"tree": <tree over symbol ids>, "source": <as written>}}``;
+    a bare tree (``{"define": <tree>}``) is read too. A definition carried only as LaTeX or text
+    cannot be read: pathMgr does not parse the document's notation.
+    """
+    binding = getattr(entry, "pathmgr", None)
+    if not isinstance(binding, Mapping) or "define" not in binding:
+        return None
+    d = binding["define"]
+    if isinstance(d, Mapping) and isinstance(d.get("tree"), Mapping):
+        return d["tree"]
+    if isinstance(d, Mapping) and "type" in d:
+        return d
+    raise Unsupported(
+        f"symbol {name!r}: its pathmgr definition carries no expression tree ({d!r}); the "
+        "compile step writes it as {'define': {'tree': ..., 'source': ...}}"
+    )
+
+
+def substitute_definitions(tree: Any, symbols: Mapping[str, Any] | None, _stack: tuple = ()) -> Any:
+    """``tree`` with every symbol whose ``pathmgr`` binding is a definition replaced by its tree.
+
+    As psgs's ``Plan.substitute_for`` does (design 5.2): the defined symbol's index letters are
+    placeholders, and wherever the definition's tree uses one as an index value it becomes what
+    the occurrence binds that letter to. Definitions may use other defined symbols; a cycle is an
+    error. One addition: an occurrence that names its individual by a ``role`` instead of an index
+    (``f_hat`` of the ``mother``) passes it to the definition's individual placeholders it leaves
+    unbound (``mother`` as ``m(i)``, ``father`` as ``p(i)``, a pair member ``j`` as ``j``), where a
+    plain substitution would silently read the definition at ``i``.
+    """
+    if symbols is None or not isinstance(tree, Mapping):
+        return tree
+
+    def instantiate(definition: Any, mapping: dict) -> Any:
+        if isinstance(definition, list):
+            return [instantiate(x, mapping) for x in definition]
+        if not isinstance(definition, Mapping):
+            return definition
+        out = dict(definition)
+        if definition.get("type") == "sym":
+            out["indices"] = {k: mapping.get(v, v) if isinstance(v, str) else v
+                              for k, v in (definition.get("indices") or {}).items()}
+            return out
+        for key, value in definition.items():
+            if isinstance(value, (Mapping, list)):
+                out[key] = instantiate(value, mapping)
+        return out
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        if node.get("type") == "sym":
+            name = node.get("name")
+            entry = symbols.get(name)
+            definition = _definition_tree(name, entry)
+            if definition is None:
+                return node
+            if name in _stack:
+                raise ExprError(f"the pathmgr definitions are circular: {' -> '.join((*_stack, name))}")
+            placeholders = getattr(entry, "indices", {}) or {}
+            mapping = {k: v for k, v in (node.get("indices") or {}).items() if k in placeholders}
+            role = node.get("role")
+            if role:
+                for letter, kind in placeholders.items():
+                    if kind == "individual" and letter not in mapping:
+                        mapping[letter] = _ROLE_ACCESSOR.get(role, role)
+            body = instantiate(definition, mapping)
+            return substitute_definitions(body, symbols, (*_stack, name))
+        out = dict(node)
+        for key, value in node.items():
+            if isinstance(value, (Mapping, list)):
+                out[key] = walk(value)
+        return out
+
+    return walk(tree)
 
 
 def _same_relation(name: str) -> frozenset[str]:
@@ -1046,10 +1310,30 @@ def _with_default_roles(tree: Any, symbols: Mapping[str, Any] | None) -> Any:
 
 
 def _templated(name: str, indices: dict) -> str:
-    """``beta_k`` with ``{"k": 2}`` is ``beta_2``; ``beta_{k}`` likewise."""
+    """``beta_k`` with ``{"k": 2}`` is ``beta_2``; ``beta_{k}`` likewise.
+
+    Every ``_``-delimited segment that is an index letter is filled, so a symbol of two sites
+    reads ``D_nongametic_k_l`` as ``D_nongametic_1_2`` (and the diagonal ``D_nongametic_k_k``).
+    """
     for letter, value in indices.items():
-        name = re.sub(rf"(?<=_)\{{?{re.escape(str(letter))}\}}?$", str(value), name)
+        name = re.sub(rf"(?<=_)\{{?{re.escape(str(letter))}\}}?(?=$|_)", str(value), name)
     return name
+
+
+_ORIGIN_SPELLINGS = ({"m", "mat"}, {"p", "pat"})
+
+
+def _declared_origin(given: Any, declared: list) -> str:
+    """``given`` as a text model spells it: ``m`` and ``mat`` (``p`` and ``pat``) are one origin."""
+    value = str(given)
+    if value in declared:
+        return value
+    for spellings in _ORIGIN_SPELLINGS:
+        if value in spellings:
+            hit = [d for d in declared if str(d) in spellings]
+            if len(hit) == 1:
+                return str(hit[0])
+    return value
 
 
 def _is_int(v: Any) -> bool:
@@ -1182,7 +1466,10 @@ def _build_motif(s: dict) -> PathModel:
         raise CannotBuild(
             f"assortment on {copath['on']!r}: pathMgr's allele motif matches on the phenotype y only"
         )
-    params = _parameters(s, ("V_E", "rho_y", *(f"beta_{k}" for k in range(1, s["n_variants"] + 1))))
+    scale = s.get("alleles") or "unstandardized"
+    sites = range(1, s["n_variants"] + 1)
+    frequencies = (*(f"p_{k}" for k in sites), *(f"q_{k}" for k in sites)) if scale == "unstandardized" else ()
+    params = _parameters(s, ("V_E", "rho_y", *(f"beta_{k}" for k in sites), *frequencies))
     if "V_A0" in (s.get("parameters") or {}):
         raise PathModelError(
             "V_A0 is not a parameter of an allele motif (it is the sum of the squared effects); "
@@ -1193,13 +1480,15 @@ def _build_motif(s: dict) -> PathModel:
     motif = allele_motif(
         n_variants=s["n_variants"], n_children=s["n_children"],
         rho_y=0 if random_mating else correlation, name="path model: allele motif",
+        alleles=scale,
     )
     letters = {w: w for w in motif.individuals}
     individuals = _individual_map(s, letters)
     return PathModel(
         spec=s, family="allele_motif", stage="unrolled", model=motif.model, built=motif,
         pedigree=None, individuals=individuals, parameters=params, random_mating=random_mating,
-        allele_scale="standardized", correlation=correlation, basis=tuple(s.get("basis") or ("beta_k", "V_E", correlation)),
+        allele_scale="standardized" if scale == "standardized" else None, correlation=correlation,
+        basis=tuple(s.get("basis") or ("beta_k", *(("p_k", "q_k") if frequencies else ()), "V_E", correlation)),
     )
 
 

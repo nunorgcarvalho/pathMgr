@@ -60,6 +60,10 @@ SYMBOLS = {
     "rho_y": PlanSymbol("rho_y", bindings={"pathmgr": {"symbol": "rho_y"}}),
     "N_e": PlanSymbol("N_e"),
 }
+ALLELE_FREQUENCIES = {
+    "p": PlanSymbol("p", indices={"k": "site"}, bindings={"pathmgr": {"symbol": "p_k"}}),
+    "q": PlanSymbol("q", indices={"k": "site"}, bindings={"pathmgr": {"symbol": "q_k"}}),
+}
 
 
 # ======================================================================================
@@ -336,23 +340,41 @@ def test_allele_motif_builds_and_sums_over_sites():
     m = build_path_model(motif_spec())
     V_A, V_E, rho_y = m.symbol("V_A"), m.symbol("V_E"), m.symbol("rho_y")
     assert m.individuals == {"m": "m", "p": "p", "o": "o"} and m.stage == "unrolled"
-    # sum_k beta_k^2 = V_A, by expanding the sum over the motif's sites
+    # the default scale is the document's: V_A = sum_k 2 p_k q_k beta_k^2, by expanding the sum
+    # over the motif's sites
+    assert m.built.alleles == "unstandardized" and m.allele_scale is None
+    two_pq_beta2 = op("mul", num(2), sym("p", k="k"), sym("q", k="k"), op("pow", sym("beta", k="k"), num(2)))
     total = {"type": "sum", "index": "k", "over": "site", "lower": None, "upper": None, "excluding": None,
-             "body": op("pow", sym("beta", k="k"), num(2))}
-    got = m.to_sympy(total, SYMBOLS)
+             "body": two_pq_beta2}
+    got = m.to_sympy(total, {**SYMBOLS, **ALLELE_FREQUENCIES})
     assert sp.expand(got - V_A) == 0
     # the first-generation parent-offspring covariance, as in R63, from the alleles up
     lhs = m.to_sympy(stat("cov", sym("g", i="o"), sym("g", i="m")), SYMBOLS)
     assert sp.simplify(lhs - (V_A / 2 + rho_y * V_A**2 / (V_A + V_E) / 2)) == 0
-    # an allele node needs the symbol's individual, origin and site indices; sites count from 1.
-    # The motif's alleles are standardized, so a claim about alleles is not evaluated on it ...
-    with pytest.raises(Unsupported, match="standardized"):
-        m.to_sympy(stat("var", sym("x_allele", u="m", i="p", k="1")), SYMBOLS)
-    # ... but the adapter's node map is the same, and its alleles have variance 1/2
+    # an allele node needs the symbol's individual, origin and site indices; sites count from 1,
+    # and its variance is p_k q_k
     z = m.node_expr("x_allele", "p", site=1, origin="m")
     assert z == sp.Symbol("node::z_mat_p_0")
-    assert sp.simplify(m.cov("z_mat_p_0", "z_mat_p_0") - sp.Rational(1, 2)) == 0
+    assert sp.simplify(m.to_sympy(stat("var", sym("x_allele", u="m", i="p", k="1")), SYMBOLS)
+                       - m.symbol("p_1") * m.symbol("q_1")) == 0
     assert m.symbol("beta_3") == m.built.betas[2]
+
+
+def test_a_standardized_motif_is_built_only_when_the_spec_asks():
+    m = build_path_model({**motif_spec(), "alleles": "standardized"})
+    assert m.built.alleles == "standardized" and m.allele_scale == "standardized"
+    # its alleles have variance 1/2, so the variance of one is not evaluated as the document's ...
+    with pytest.raises(Unsupported, match="standardized"):
+        m.to_sympy(stat("var", sym("x_allele", u="m", i="p", k="1")), SYMBOLS)
+    assert sp.simplify(m.cov("z_mat_p_0", "z_mat_p_0") - sp.Rational(1, 2)) == 0
+    # ... nor has it allele frequencies; but a correlation of alleles is scale-free and is read
+    with pytest.raises(Unsupported, match="no allele frequencies"):
+        m.symbol("p_1")
+    corr = m.to_sympy(stat("corr", sym("x_allele", u="m", i="o", k="1"), sym("x_allele", u="p", i="o", k="1")),
+                      SYMBOLS)
+    b0, V_P = m.built.betas[0], m.built.V_P
+    # Hardy-Weinberg disequilibrium beta^2 rho_y / (4 V_P) over a variance of 1/2
+    assert sp.simplify(corr - b0**2 * m.symbol("rho_y") / (2 * V_P)) == 0
 
 
 def test_a_site_sum_is_not_applicable_in_a_g_level_model():

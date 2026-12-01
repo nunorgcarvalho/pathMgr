@@ -92,6 +92,7 @@ def one(plan, label):
 
 
 V_A0, V_E, RHO = sym("V_A0"), sym("V_E"), sym("rho_y")
+FREQUENCIES = (entry("p", {"symbol": "p_k"}, {"k": "site"}), entry("q", {"symbol": "q_k"}, {"k": "site"}))
 V_Y0 = sym("V_Y0")
 
 
@@ -153,7 +154,8 @@ def test_a_numeric_generation_is_document_time_and_a_letter_an_index():
 # 2. the node-family map
 # ======================================================================================
 def test_the_families_are_the_documented_ones():
-    assert set(NODE_FAMILIES) == {"y", "g", "e", "g_perp", "x", "x_allele", "x_perp", "x_perp_allele"}
+    assert set(NODE_FAMILIES) == {"y", "g", "e", "g_perp", "x", "x_allele", "x_perp", "x_perp_allele",
+                                  "x_founder", "x_perp_founder"}
 
 
 def test_g_level_family_map():
@@ -194,9 +196,10 @@ def test_allele_motif_family_map():
         m.node_expr("x", "m", site=3)
     with pytest.raises(Unsupported, match="origin"):
         m.node_expr("x_allele", "m", site=1)
-    # the genotype's variance is that of two uncorrelated alleles of variance 1/2
+    # the genotype is two uncorrelated alleles of variance p_k q_k each (the document's scale)
     x = m.node_expr("x", "m", site=1)
-    assert sp.simplify(m.cov(*(s.name[len(MARK):] for s in (N("z_mat_m_0"), N("z_mat_m_0")))) - sp.Rational(1, 2)) == 0
+    p1, q1 = m.symbol("p_1"), m.symbol("q_1")
+    assert sp.simplify(m.cov("z_mat_m_0", "z_mat_m_0") - p1 * q1) == 0
     assert x.free_symbols == {N("z_mat_m_0"), N("z_pat_m_0")}
 
 
@@ -430,13 +433,14 @@ def test_an_allele_motif_contains_generations_zero_and_one_its_sites_and_both_or
     r = one(make_plan(motif, c), "loops")
     assert r["verdict"] == "holds"
     assert r["instance"] == {"t": [0, 1], "k": [1, 2], "u": ["m", "p"]}
-    # sums over the sites run over 1..n_variants: sum_k beta_k^2 is V_A at generation 0
+    # sums over the sites run over 1..n_variants: sum_k 2 p_k q_k beta_k^2 is V_A at generation 0
     total = {"type": "sum", "index": "k", "over": "site", "lower": None, "upper": None, "excluding": None,
-             "body": op("pow", sym("beta", k="k"), num(2))}
-    assert one(make_plan(motif, claim("sum", total, V_A0, ["m"])), "sum")["verdict"] == "holds"
-    # per-generation parameters are carried at generation 0 only
+             "body": op("mul", num(2), sym("p", k="k"), sym("q", k="k"), op("pow", sym("beta", k="k"), num(2)))}
+    assert one(make_plan(motif, claim("sum", total, V_A0, ["m"]), symbols=table(*FREQUENCIES)),
+               "sum")["verdict"] == "holds"
+    # per-generation parameters are read off the model at each generation's individuals
     c = claim("va", sym("V_A_t", t="t"), sym("V_A_t", t="t"), ["m"], **{"for": {"t": "generations"}})
-    assert one(make_plan(motif, c), "va")["instance"] == {"t": [0]}
+    assert one(make_plan(motif, c), "va")["instance"] == {"t": [0, 1]}
 
 
 def test_a_g_level_model_has_no_sites_or_origins():
@@ -482,10 +486,13 @@ def test_a_standardized_motif_is_not_applicable_to_claims_about_alleles():
     # claims about the genetic value are not about alleles
     c = claim("gv", stat("var", sym("g", i="m")), V_A0, ["m"])
     assert one(make_plan(motif, c), "gv")["verdict"] == "holds"
-    # nor is the default ("unstandardized") a licence to read the motif's alleles as the document's
-    default = {"m": {"kind": "path_model", "spec": {**motif["m"]["spec"], "alleles": "unstandardized"}}}
-    r = one(make_plan(default, claim("al", stat("var", sym("x", i="m", k="1")), sp_num(), ["m"])), "al")
-    assert r["verdict"] == "not_applicable"
+    # the default ("unstandardized") is the document's scale, and its alleles are evaluated
+    for spec in ({**motif["m"]["spec"], "alleles": "unstandardized"},
+                 {k: v for k, v in motif["m"]["spec"].items() if k != "alleles"}):
+        two_pq = op("mul", num(2), sym("p", k="1"), sym("q", k="1"))
+        c = claim("al", stat("var", sym("x", i="m", k="1")), two_pq, ["m"])
+        r = one(make_plan({"m": {"kind": "path_model", "spec": spec}}, c, symbols=table(*FREQUENCIES)), "al")
+        assert r["verdict"] == "holds"
     with pytest.raises(PathModelError, match="alleles"):
         build_path_model({**motif["m"]["spec"], "alleles": "scaled"})
 
@@ -513,3 +520,233 @@ def test_an_unbound_symbol_is_still_not_applicable():
     c = claim("unbound", sym("y2"), sym("y2"), ["s"])
     r = one(make_plan({"s": path_model()}, c, symbols=syms), "unbound")
     assert r["verdict"] == "not_applicable" and "no pathmgr binding" in r["reason"]
+
+
+# ======================================================================================
+# 8. the document's scale of alleles, per-site claims, definitions, identities between values
+# ======================================================================================
+MOTIF = {"m": {"kind": "path_model", "spec": {"schema": SCHEMA, "family": "allele_motif", "n_variants": 2,
+                                               "individuals": {"i": "m", "j": "p"},
+                                               "mating": {"copath": {"on": "y", "correlation": "rho_y"}}}}}
+CHILD = {"o": {"kind": "path_model", "spec": {**MOTIF["m"]["spec"], "individuals": {"i": "o"}}}}
+D_DIAG = entry("D_diag", {"symbol": "D_nongametic_k_k", "generation": "t"}, {"t": "generation", "k": "site"})
+
+
+def test_a_by_site_statistic_is_one_claim_per_site():
+    """tab:am-pair-within's x cells: var(x; by=site) = 2 p q, cov(x, g; by=site) = 2 p q beta."""
+    c = claim("x", stat("var", sym("x"), by="site"), op("mul", num(2), sym("p"), sym("q")), ["m"])
+    r = one(make_plan(MOTIF, c, symbols=table(*FREQUENCIES)), "x")
+    assert r["verdict"] == "holds" and r["instance"] == {"site": [1, 2]}
+    c = claim("xg", stat("cov", sym("x"), sym("g"), by="site"),
+              op("mul", num(2), sym("p"), sym("q"), sym("beta")), ["m"])
+    assert one(make_plan(MOTIF, c, symbols=table(*FREQUENCIES)), "xg")["verdict"] == "holds"
+    # a wrong per-site value is violated at each site
+    c = claim("bad", stat("var", sym("x"), by="site"), op("mul", sym("p"), sym("q")), ["m"])
+    r = one(make_plan(MOTIF, c, symbols=table(*FREQUENCIES)), "bad")
+    assert r["verdict"] == "violated" and "site=1" in r["deviation"] and "site=2" in r["deviation"]
+    # by anything else is not evaluated, and a g_level model has no sites to be per
+    c = claim("role", stat("var", sym("g"), by="role"), V_A0, ["m"])
+    assert "'by'" in one(make_plan(MOTIF, c), "role")["reason"]
+    c = claim("gl", stat("var", sym("x"), by="site"), num(1), ["s"])
+    assert one(make_plan({"s": path_model()}, c), "gl")["verdict"] == "not_applicable"
+
+
+def test_the_mates_alleles_on_the_documents_scale():
+    """R52 and R54/variant-sum, on the motif the translation names for them."""
+    p, q, b = (lambda k: sym("p", k=k)), (lambda k: sym("q", k=k)), (lambda k: sym("beta", k=k))
+    rhs = op("div", op("mul", num(4), p("k"), q("k"), p("l"), q("l"), b("k"), b("l"), RHO), V_Y0)
+    c = claim("R52", stat("cov", sym("x", i="m", k="k"), sym("x", i="p", k="l")), rhs, ["m"],
+              **{"for": {"(m, p)": "mates", "k": "sites", "l": "sites"}})
+    r = one(make_plan(MOTIF, c, symbols=table(*FREQUENCIES)), "R52")
+    assert r["verdict"] == "holds" and r["instance"] == {"k": [1, 2], "l": [1, 2]}
+    body = op("div", op("mul", b("k"), b("l"), num(4), p("k"), q("k"), p("l"), q("l"), b("k"), b("l"), RHO), V_Y0)
+    total = {"type": "sum", "index": "k", "over": "site", "lower": None, "upper": None, "excluding": None,
+             "body": {"type": "sum", "index": "l", "over": "site", "lower": None, "upper": None,
+                      "excluding": None, "body": body}}
+    c = claim("R54", total, op("div", op("mul", op("pow", V_A0, num(2)), RHO), V_Y0), ["m"])
+    assert one(make_plan(MOTIF, c, symbols=table(*FREQUENCIES)), "R54")["verdict"] == "holds"
+
+
+def test_the_segregation_variances_at_the_t0_mates_child():
+    """eq:seg-var-allele and eq:seg-var-x: the parents' D^(0)_k/k, read off the model, is 0."""
+    half_pq_minus_D = op("mul", op("div", num(1), num(2)),
+                         op("add", op("mul", sym("p", k="k"), sym("q", k="k")),
+                            op("neg", sym("D_diag", t="t", k="k"))))
+    lhs = stat("var", sym("x_perp_allele", u="u", t="t+1", i="i", k="k"))
+    loops = {"t": "generations", "u": "origins", "i": "individuals", "k": "sites"}
+    syms = table(*FREQUENCIES, D_DIAG, entry("x_perp_allele", {"node": "x_perp_allele"},
+                                             {"u": "origin", "t": "generation", "i": "individual", "k": "site"}))
+    r = one(make_plan(CHILD, claim("seg", lhs, half_pq_minus_D, ["o"], **{"for": loops}), symbols=syms), "seg")
+    # t = 1 would need a generation-2 individual: skipped, not read at the child
+    assert r["verdict"] == "holds" and r["instance"] == {"t": [0], "u": ["m", "p"], "k": [1, 2]}
+    # the same claim with D read at the CHILD's generation (a definition gone wrong) is violated
+    wrong = table(*FREQUENCIES, entry("D_diag", {"symbol": "D_nongametic_k_k", "generation": 1},
+                                      {"t": "generation", "k": "site"}),
+                  entry("x_perp_allele", {"node": "x_perp_allele"},
+                        {"u": "origin", "t": "generation", "i": "individual", "k": "site"}))
+    r = one(make_plan(CHILD, claim("seg", lhs, half_pq_minus_D, ["o"], **{"for": loops}), symbols=wrong), "seg")
+    assert r["verdict"] == "violated"
+
+
+def test_the_motifs_disequilibrium_symbols_are_per_generation():
+    m = build_path_model({**MOTIF["m"]["spec"]})
+    b, a, rho = m.built.betas, [pk * qk for pk, qk in zip(m.built.p, m.built.q)], m.symbol("rho_y")
+    V_Y0 = m.symbol("V_Y")
+    assert m.symbol("D_nongametic_1_1", 0) == 0 and m.symbol("D_gametic_1_2", 1) == 0
+    assert sp.simplify(m.symbol("D_nongametic_1_1", 1) - a[0] ** 2 * b[0] ** 2 * rho / V_Y0) == 0
+    assert sp.simplify(m.symbol("D_nongametic_1_2", 1) - a[0] * a[1] * b[0] * b[1] * rho / V_Y0) == 0
+    assert sp.simplify(m.symbol("D_gametic_1_1", 0) - a[0]) == 0   # D_kk = p_k q_k
+    with pytest.raises(OutsideModel, match="generations 0..1"):
+        m.symbol("D_nongametic_1_1", 2)
+    with pytest.raises(Unsupported, match="names none"):
+        m.symbol("D_nongametic_1_1")
+    with pytest.raises(OutsideModel, match="does not mate"):
+        m.symbol("rho_g", 1)
+
+
+def test_a_node_indexed_by_generation_must_be_an_individual_of_it():
+    syms = table(entry("x_perp", {"node": "x_perp"}, {"t": "generation", "i": "individual", "k": "site"}))
+    c = claim("g", stat("var", sym("x_perp", t="0", i="o", k="1")), num(0), ["o"])
+    r = one(make_plan(CHILD, c, symbols=syms), "g")
+    assert r["verdict"] == "not_applicable" and "generation 1" in r["reason"]
+
+
+# -- definitions (design 5.2: {"define": {"tree": ..., "source": ...}}) --------------------------
+ONE_GEN = (
+    "latent: xr_m_mom, xr_p_mom, xr_m_dad, xr_p_dad, xr_m_kid1, xr_p_kid1, xr_m_kid2, xr_p_kid2\n"
+    "real: f_m, k\n"
+    "xr_m_mom ~~ 1*xr_m_mom\nxr_p_mom ~~ 1*xr_p_mom\nxr_m_dad ~~ 1*xr_m_dad\nxr_p_dad ~~ 1*xr_p_dad\n"
+    "xr_m_mom ~~ f_m*xr_p_mom\nxr_m_mom ~~ k*xr_m_dad\n"
+    "xr_m_kid1 ~ 1/2*xr_m_mom + 1/2*xr_p_mom\nxr_m_kid1 ~~ (1 - f_m)/2*xr_m_kid1\n"
+    "xr_p_kid1 ~ 1/2*xr_m_dad + 1/2*xr_p_dad\nxr_p_kid1 ~~ 1/2*xr_p_kid1\n"
+    "xr_m_kid2 ~ 1/2*xr_m_mom + 1/2*xr_p_mom\nxr_m_kid2 ~~ (1 - f_m)/2*xr_m_kid2\n"
+    "xr_p_kid2 ~ 1/2*xr_m_dad + 1/2*xr_p_dad\nxr_p_kid2 ~~ 1/2*xr_p_kid2\n"
+)
+
+
+def one_gen(family="x_founder", origins=("m", "p"), **individuals):
+    spec = {"schema": SCHEMA, "family": "text", "text": ONE_GEN,
+            "individuals": {"m": "mom", "p": "dad", "i": "kid1", "j": "kid2", **individuals},
+            "index_sets": {"origin": list(origins), "site": [1]}, "nodes": {family: "xr_{origin}_{individual}"}}
+    return {"t": {"kind": "path_model", "spec": spec}}
+
+
+def founder_corr(u, i, v, j):
+    return stat("corr", sym("x_founder", u=u, i=i, k="1"), sym("x_founder", u=v, i=j, k="1"))
+
+
+def define(tree, source="as written"):
+    return {"define": {"tree": tree, "source": {"expr": source}}}
+
+
+IBD = (
+    entry("x_founder", {"node": "x_founder"}, {"u": "origin", "i": "individual", "k": "site"}),
+    entry("Theta_uv_hat", define(founder_corr("u", "i", "v", "j")),
+          {"u": "origin", "v": "origin", "i": "individual", "j": "individual"}),
+    entry("f_hat", define(founder_corr("m", "i", "p", "i")), {"i": "individual"}),
+    entry("k_sym", {"symbol": "k"}), entry("f_m", {"symbol": "f_m"}),
+)
+
+
+def test_a_text_model_may_declare_the_founder_allele_family():
+    """The translation's pm_one_gen_alleles names x_founder; it used to be an error."""
+    m = build_path_model(one_gen()["t"]["spec"])
+    assert m.node_expr("x_founder", "m", site=1, origin="p") == sp.Symbol(MARK + "xr_p_mom")
+    # a motif and a g_level model have no founder alleles
+    with pytest.raises(Unsupported, match="founder alleles"):
+        build_path_model(MOTIF["m"]["spec"]).node_expr("x_founder", "m", site=1, origin="m")
+
+
+def test_a_definition_is_substituted_with_the_occurrences_indices():
+    lhs = sym("Theta_uv_hat", u="m", v="m", i="i", j="j")
+    rhs = op("div", op("add", num(1), sym("f_m")), num(2))
+    r = one(make_plan(one_gen(), claim("mm", lhs, rhs, ["t"]), symbols=table(*IBD)), "mm")
+    assert r["verdict"] == "holds"
+    # the definition's letters are placeholders: Theta_uv_hat[u=m, v=m, i=m, j=p] is the parents'
+    c = claim("mp", sym("Theta_uv_hat", u="m", v="m", i="m", j="p"), sym("k_sym"), ["t"])
+    assert one(make_plan(one_gen(), c, symbols=table(*IBD)), "mp")["verdict"] == "holds"
+    # a definition may use another, and origin spellings (m / mat) are one origin
+    theta = entry("Theta_hat", define(op("div", op("add", *[sym("Theta_uv_hat", u=u, v=v, i="i", j="j")
+                                                           for u in "mp" for v in "mp"]), num(4))),
+                  {"i": "individual", "j": "individual"})
+    expected = op("add", op("div", num(1), num(4)), op("div", sym("f_m"), num(8)),
+                  op("div", sym("k_sym"), num(8)))
+    for origins in (("m", "p"), ("mat", "pat")):
+        spec = one_gen(origins=origins)
+        if origins[0] == "mat":
+            spec["t"]["spec"]["text"] = ONE_GEN.replace("xr_m_", "xr_mat_").replace("xr_p_", "xr_pat_")
+        r = one(make_plan(spec, claim("sibs", sym("Theta_hat", i="i", j="j"), expected, ["t"]),
+                          symbols=table(*IBD, theta)), "sibs")
+        assert r["verdict"] == "holds", origins
+
+
+def test_a_role_reaches_the_definitions_unbound_individual():
+    """f_hat of the mother: without the role, a plain substitution would read f at the child."""
+    lhs = sym("Theta_uv_hat", u="m", v="m", i="i", j="j")
+    rhs = op("div", op("add", num(1), {"type": "sym", "name": "f_hat", "indices": {}, "role": "mother"}), num(2))
+    r = one(make_plan(one_gen(**{"m(i)": "mom"}), claim("mat", lhs, rhs, ["t"]), symbols=table(*IBD)), "mat")
+    assert r["verdict"] == "holds"
+    # with no way to name the mother on a text model, it is not_applicable, never read at i
+    r = one(make_plan(one_gen(), claim("mat", lhs, rhs, ["t"]), symbols=table(*IBD)), "mat")
+    assert r["verdict"] == "not_applicable"
+
+
+def test_a_definition_without_a_tree_or_in_a_cycle_is_refused():
+    latex = entry("Theta_uv_hat", {"define": r"\Corr[x, x]"}, {"u": "origin"})
+    c = claim("l", sym("Theta_uv_hat", u="m"), num(0), ["t"])
+    r = one(make_plan(one_gen(), c, symbols=table(latex)), "l")
+    assert r["verdict"] == "not_applicable" and "expression tree" in r["reason"]
+    loop = (entry("a", define(sym("b"))), entry("b", define(sym("a"))))
+    r = one(make_plan(one_gen(), claim("c", sym("a"), num(0), ["t"]), symbols=table(*loop)), "c")
+    assert r["verdict"] == "error" and "circular" in r["messages"][-1]
+
+
+# -- identities between node values (design form B) ---------------------------------------
+G_TRANSMIT = op("add", op("mul", op("div", num(1), num(2)), sym("g", i="m(i)")),
+                op("mul", op("div", num(1), num(2)), sym("g", i="p(i)")), sym("g_perp", i="i"))
+
+
+def test_an_identity_between_node_values_is_checked_as_a_zero_variance():
+    """eq:g-transmit: g_i = g_m(i)/2 + g_p(i)/2 + g_perp_i."""
+    po = {"s": path_model(mating={"copath": None}, individuals={"i": "child"})}
+    r = one(make_plan(po, claim("gt", sym("g", i="i"), G_TRANSMIT, ["s"])), "gt")
+    assert r["verdict"] == "holds" and "identity" in r["flags"]
+    assert any("Var(lhs - rhs)" in m for m in r["messages"])
+    # on the allele motif too, under assortative mating
+    r = one(make_plan(CHILD, claim("gt", sym("g", i="i"), G_TRANSMIT, ["o"])), "gt")
+    assert r["verdict"] == "holds"
+    # dropping the residual is a real difference: its variance is the deviation
+    wrong = op("add", *G_TRANSMIT["args"][:2])
+    r = one(make_plan(po, claim("gt", sym("g", i="i"), wrong, ["s"])), "gt")
+    assert r["verdict"] == "violated" and r["deviation"]
+    # a constant offset is a difference of means
+    shifted = op("add", G_TRANSMIT, num(1))
+    assert one(make_plan(po, claim("gt", sym("g", i="i"), shifted, ["s"])), "gt")["verdict"] == "violated"
+
+
+# -- the claim's status, and where a leaf is measured -------------------------------------
+def test_todo_and_skip_claims_get_no_record():
+    plan = make_plan({"s": path_model()}, claim("a", V_E, V_E, ["s"], status="todo"),
+                     claim("b", V_E, V_E, ["s"], status="skip"), claim("c", V_E, V_E, ["s"]))
+    assert [r.to_dict()["subject"]["id"] for r in check_plan(plan)] == ["c"]
+
+
+def test_on_symbol_takes_precedence_over_the_symbols_on_and_the_claims_on():
+    """Design 5.8, on the parent-offspring trio: the child's variance is V_A at 1, not at 0."""
+    po = {"s": path_model(individuals={"i": "child"})}
+    syms = table(entry("V_A_on", {"symbol": "V_A"}, on={"generation": 0}), entry("V_A_free", {"symbol": "V_A"}))
+    lhs = stat("var", sym("g", i="child"))
+    dated = {"options": {"on": {"generation": 1}}}
+
+    def verdict(rhs, **extra):
+        return one(make_plan(po, claim("c", lhs, sym(rhs), ["s"], **extra), symbols=syms), "c")["verdict"]
+
+    # the claim's on reads a symbol that says nothing itself
+    assert verdict("V_A_free", **dated) == "holds"
+    # the symbol's own on wins over the claim's (V_A at 0 is not the child's variance)
+    assert verdict("V_A_on", **dated) == "violated"
+    # and on_symbol wins over both
+    opts = {"options": {"on": {"generation": 1}, "on_symbol": {"V_A_on": {"generation": 1},
+                                                               "V_A_free": {"generation": 0}}}}
+    assert verdict("V_A_on", **opts) == "holds"
+    assert verdict("V_A_free", **opts) == "violated"

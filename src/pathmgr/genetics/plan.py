@@ -167,6 +167,15 @@ class Claim:
     def symbolic(self) -> bool:
         return "symbolic" in self.methods
 
+    @property
+    def status(self) -> str:
+        """``active``, or ``todo`` / ``skip`` for a claim the translation has not made checkable."""
+        return str(self.raw.get("status") or "active")
+
+    @property
+    def active(self) -> bool:
+        return self.status not in ("todo", "skip")
+
 
 @dataclass(frozen=True)
 class Plan:
@@ -191,8 +200,9 @@ class Plan:
         raise KeyError(assumption)
 
     def symbolic_claims(self) -> list[Claim]:
-        """The claims that list ``symbolic`` among their methods."""
-        return [c for c in self.claims if c.symbolic]
+        """The active claims that list ``symbolic`` among their methods (``todo`` and ``skip``
+        claims are not evaluated by any tool)."""
+        return [c for c in self.claims if c.symbolic and c.active]
 
     def claim(self, label: str) -> Claim:
         for c in self.claims:
