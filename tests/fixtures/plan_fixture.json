@@ -8,10 +8,18 @@
   {"id": "V_Y", "tex": "\\VYt", "bindings": {"psgs": "var(y)", "pathmgr": {"symbol": "V_Y", "generation": "t"}}, "on": {"generation": "t"}},
   {"id": "N_e", "tex": "N_e", "bindings": {"psgs": "N_e"}}
  ],
- "scenarios": {"am_from_rm": {"kind": "path_model", "family": "g_level", "stage": "unrolled",
-   "pedigree": {"relation": "parent_offspring"}, "mating": {"copath": {"on": "y", "correlation": "rho_y"}}, "generations": 1}},
+ "scenarios": {
+  "am_from_rm": {"kind": "path_model", "description": "parent and offspring, first generation of assortative mating",
+    "spec": {"schema": "pathmgr.path_model/1", "family": "g_level", "stage": "unrolled",
+      "pedigree": {"relation": "parent_offspring"}, "individuals": {"m": "i", "o": "j"}, "generations_before": 0,
+      "mating": {"copath": {"on": "y", "correlation": "rho_y", "hold": "rho_y"}}, "parameters": null,
+      "basis": ["V_A", "V_E", "rho_y"]}},
+  "figure_trio": {"kind": "pedigree", "spec": {"schema": "psgs.pedigree/1",
+    "individuals": [{"id": "A", "generation": 0}, {"id": "B", "generation": 0},
+                    {"id": "E", "generation": 1, "mother": "A", "father": "B"}]}},
+  "toy_sim": {"kind": "simulation", "profiles": {"toy": {"N": 100}, "full": {"N": 1000}}, "replicates": 4}},
  "items": [
-  {"position": 1, "section": "1", "kind": "assumption", "assumption_kind": "assumption", "label": "Primary-AM", "anchor": {"kind": "box", "value": "Primary-AM"}, "statement": "Mating is assortative on y.", "start": 1, "ends": {"kind": "never"}, "expect": {"am_from_rm": "holds"}},
+  {"position": 1, "section": "1", "kind": "assumption", "assumption_kind": "assumption", "label": "Primary-AM", "anchor": {"kind": "box", "value": "Primary-AM"}, "statement": "Mating is assortative on y.", "start": 1, "ends": {"kind": "never"}, "expect": {"am_from_rm": "holds"}, "structural": {"am_from_rm": {"verdict": "holds", "because": ["mating.copath.on is y"]}}},
   {"position": 2, "section": "1", "kind": "claim", "label": "eq:rhog-t", "relation": "=",
    "lhs": {"type": "sym", "name": "rho_g", "indices": {"t": "t"}},
    "rhs": {"type": "op", "op": "mul", "args": [

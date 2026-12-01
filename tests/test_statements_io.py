@@ -121,3 +121,79 @@ def test_c2_extensions():
     assert seen["o"]["given"] == [sp.Symbol("edu.y@j")] and seen["o"]["where"]["op"] == "lt"
     assert to_sympy({"type": "call", "name": "f", "args": [{"type": "num", "value": 1}]},
                     call=lambda n, a, o: sp.Function(n)(*a)) == sp.Function("f")(1)
+
+
+# --- M2: the path_model scenario kind, the exact-scenario container, index sums ----------------
+def test_exact_scenario_containers():
+    p = load_plan(FIX)
+    pm = p.scenarios["am_from_rm"]
+    assert pm.kind == "path_model" and pm.exact and pm.description.startswith("parent and offspring")
+    assert pm.spec_for()["family"] == "g_level" and pm.spec_for("toy") is pm.spec
+    assert pm.profiles == {} and pm.replicates is None
+    ped = p.scenarios["figure_trio"]
+    assert ped.kind == "pedigree" and ped.spec["individuals"][2]["mother"] == "A"
+    sim = p.scenarios["toy_sim"]
+    assert not sim.exact and sim.spec_for("toy") == {"N": 100} and sim.replicates == 4
+    with pytest.raises(KeyError):
+        sim.spec_for("missing")
+
+
+def test_exact_scenario_needs_a_spec_and_kind_is_checked():
+    base = {"schema": "psgs.plan/1"}
+    with pytest.raises(PlanError):
+        plan_from_dict({**base, "scenarios": {"s": {"kind": "path_model"}}})
+    with pytest.raises(PlanError):
+        plan_from_dict({**base, "scenarios": {"s": {"kind": "mystery", "spec": {}}}})
+
+
+def test_structural_verdicts():
+    p = load_plan(FIX)
+    assert p.structural("Primary-AM", "am_from_rm") == "holds"
+    assert p.structural("Primary-AM", "figure_trio") == "not_evaluated"
+    with pytest.raises(KeyError):
+        p.structural("nope", "am_from_rm")
+
+
+def _sym(name, **indices):
+    return {"type": "sym", "name": name, "indices": indices}
+
+
+def _sum(index, over, body, lower=None, upper=None, excluding=None):
+    return {"type": "sum", "index": index, "over": over, "lower": lower, "upper": upper,
+            "excluding": excluding, "body": body}
+
+
+def test_sum_expands_over_an_index_set_by_substitution():
+    tree = _sum("k", "site", _sym("beta", k="k"))
+    got = to_sympy(tree, index_sets={"site": [0, 1, 2]})
+    assert got == sp.Symbol("beta[k=0]") + sp.Symbol("beta[k=1]") + sp.Symbol("beta[k=2]")
+
+
+def test_sum_excluding_a_bound_letter():
+    # \sum_{l != k} beta_l D_{kl}, with k given by the claim's for-letters
+    body = {"type": "op", "op": "mul", "args": [_sym("beta", k="l"), _sym("D", k="k", l="l")]}
+    tree = _sum("l", "site", body, excluding="k")
+    got = to_sympy(tree, env={"k": 1}, index_sets={"site": [0, 1, 2]})
+    assert got == sp.Symbol("beta[k=0]") * sp.Symbol("D[k=1,l=0]") + sp.Symbol("beta[k=2]") * sp.Symbol("D[k=1,l=2]")
+    with pytest.raises(Unsupported):  # k is not bound
+        to_sympy(tree, index_sets={"site": [0, 1, 2]})
+
+
+def test_sum_over_generations_with_bounds_and_offsets():
+    tree = _sum("u", "generation", _sym("V_A", t="u+1"), lower={"type": "num", "value": 0},
+                upper={"type": "num", "value": 2})
+    got = to_sympy(tree)
+    assert got == sum(sp.Symbol(f"V_A[t={u}]") for u in (1, 2, 3))
+    # a letter from for: t+1 is evaluated once t is bound
+    assert to_sympy(_sym("V_A", t="t+1"), env={"t": 4}) == sp.Symbol("V_A[t=5]")
+    assert to_sympy(_sym("V_A", t="t+1")) == sp.Symbol("V_A[t=t+1]")  # unbound: kept as text
+
+
+def test_sum_without_an_index_set_is_unsupported_with_the_reason():
+    tree = _sum("k", "site", _sym("beta", k="k"))
+    with pytest.raises(Unsupported, match="no index set"):
+        to_sympy(tree)
+    with pytest.raises(Unsupported, match="only in family allele_motif"):
+        to_sympy(tree, index_sets={"site": "sites exist only in family allele_motif"})
+    with pytest.raises(ExprError):  # one bound only
+        to_sympy({**tree, "lower": {"type": "num", "value": 1}})

@@ -8,11 +8,23 @@ The tree is JSON (integration design section 5.4). Node types:
 ``{"type": "op", "op": "add|mul|div|pow|neg|abs|sqrt|log|log2|exp", "args": [...]}``
   (comparisons ``eq|ne|lt|le|gt|ge`` occur only inside ``where=`` options, which are
   passed to the statistic resolver unconverted)
-``{"type": "sum", "index": "k", "lower": expr, "upper": expr, "body": expr}``
+``{"type": "sum", "index": "k", "over": "site", "lower": expr|null, "upper": expr|null,
+"excluding": "l", "body": expr}``  (binding rules: integration design section 5.7)
 ``{"type": "stat", "stat": "var|cov|corr|mean|sd|sum|count|fraction|quantile|slope",
 "args": [...], "options": {...}, "given": [...]}`` (``\\E`` is ``mean``; ``given`` holds
 conditioning and reaches the resolver converted, as ``options["given"]``)
 ``{"type": "call", "name": "rank_one_fit", "args": [...], "options": {...}}``
+
+Index sums (design section 5.7, "Index sums") bind by name: the body's ``sym`` index values equal
+to the sum's ``index`` are the bound letter, and a sum is **expanded** by substituting each
+element of the index set for that letter. ``over`` names the index type (``site``,
+``generation``, ``individual``, ``origin``, ``relation``); null ``lower`` and ``upper`` mean the
+whole index set of that type, which the caller supplies as ``index_sets`` (a value that is a
+string is the reason that set does not exist in the model, raised as :class:`Unsupported`).
+Non-null bounds (sums over generations) are integer ranges. ``excluding`` names a letter that
+is free in the sum; the caller binds it through ``env`` (the values of the claim's ``for``
+letters), and the terms where the element equals it are dropped. A text index expression
+(``t+1``) is evaluated once every letter in it is bound to an integer.
 
 pathMgr reads trees; it never writes them. Symbols and moment statistics are resolved
 through caller-supplied callbacks, because the meaning of a leaf depends on the model
@@ -22,7 +34,8 @@ through caller-supplied callbacks, because the meaning of a leaf depends on the 
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import re
+from typing import Any, Callable, Mapping, Sequence
 
 import sympy as sp
 
@@ -72,6 +85,39 @@ def _num(value: Any) -> sp.Expr:
     return sp.Rational(value)
 
 
+_TOKEN = re.compile(r"[A-Za-z_][A-Za-z_0-9']*")
+_INT_ARITH = re.compile(r"^\s*[+-]?\s*\d+(\s*[+-]\s*\d+)*\s*$")
+
+
+def substitute_index(value: Any, env: dict) -> Any:
+    """An index value (a literal or a text expression) with the bound letters replaced.
+
+    A value that is exactly a bound letter becomes the element itself (keeping its type). A text
+    expression such as ``t+1`` has its bound identifiers replaced and, when what remains is
+    integer arithmetic, is evaluated; otherwise it is returned as text. A value with no bound
+    letter is returned unchanged.
+    """
+    if not env or not isinstance(value, str):
+        return value
+    if value in env:
+        return env[value]
+    hit = False
+
+    def sub(match: re.Match) -> str:
+        nonlocal hit
+        if match.group(0) in env:
+            hit = True
+            return str(env[match.group(0)])
+        return match.group(0)
+
+    out = _TOKEN.sub(sub, value)
+    if not hit:
+        return value
+    if _INT_ARITH.match(out):
+        return int(sum(int(t.replace(" ", "")) for t in re.findall(r"[+-]?\s*\d+", out)))
+    return out
+
+
 _OPS: dict[str, tuple[int | None, Callable[..., sp.Expr]]] = {
     "add": (None, lambda *a: sp.Add(*a)),
     "mul": (None, lambda *a: sp.Mul(*a)),
@@ -91,26 +137,68 @@ def to_sympy(
     symbol: SymbolResolver | None = None,
     stat: StatResolver | None = None,
     call: CallResolver | None = None,
+    env: Mapping[str, Any] | None = None,
+    index_sets: Mapping[str, Sequence | str] | None = None,
 ) -> sp.Expr:
     """Convert an expression tree to a sympy expression.
 
     ``symbol(name, indices)`` returns the sympy object for a leaf (use the model's own
     symbols here so the result is comparable with its covariances); ``stat(kind, args,
     options)`` receives a statistic with its arguments already converted (options are raw);
-    ``call(name, args, options)`` likewise for registered functions.
+    ``call(name, args, options)`` likewise for registered functions. ``env`` binds index letters
+    (the claim's ``for`` letters, already given a value) and ``index_sets`` supplies the elements
+    of each index type for sums with null bounds; both are described in the module docstring.
+    The symbol callback receives the index values after substitution.
     """
     call = call or _default_call
     symbol = symbol or _default_symbol
     stat = stat or _default_stat
 
-    def conv(n: Any) -> sp.Expr:
+    env0 = dict(env or {})
+    sets = dict(index_sets or {})
+
+    def expand_sum(n: dict, e: dict) -> sp.Expr:
+        index = n["index"]
+        over = n.get("over")
+        lo, hi = n.get("lower"), n.get("upper")
+        excluded = n.get("excluding")
+        if (lo is None) != (hi is None):
+            raise ExprError(f"sum over {index!r} gives only one of lower and upper")
+        if lo is None:
+            if over is None:
+                raise Unsupported(f"sum over {index!r} has no bounds and no index type")
+            elements = sets.get(over)
+            if elements is None:
+                raise Unsupported(f"sum over {index!r}: no index set for type {over!r} in this model")
+            if isinstance(elements, str):
+                raise Unsupported(elements)
+            elements = list(elements)
+        else:
+            lo_e, hi_e = conv(lo, e), conv(hi, e)
+            if not (lo_e.is_Integer and hi_e.is_Integer):
+                if excluded:
+                    raise Unsupported(f"sum over {index!r} has symbolic bounds and an excluded index")
+                # symbolic bounds: the body cannot be expanded, keep an unevaluated Sum
+                k = sp.Symbol(index, integer=True)
+                return sp.Sum(conv(n["body"], e), (k, lo_e, hi_e))
+            elements = list(range(int(lo_e), int(hi_e) + 1))
+        if excluded:
+            if excluded not in e:
+                raise Unsupported(
+                    f"sum over {index!r} excludes {excluded!r}, which is not bound to a value here"
+                )
+            elements = [x for x in elements if x != e[excluded]]
+        return sp.Add(*[conv(n["body"], {**e, index: x}) for x in elements])
+
+    def conv(n: Any, e: dict) -> sp.Expr:
         if not isinstance(n, dict) or "type" not in n:
             raise ExprError(f"expression node must be an object with a 'type': {n!r}")
         t = n["type"]
         if t == "num":
             return _num(n.get("value"))
         if t == "sym":
-            return symbol(n["name"], dict(n.get("indices") or {}), n.get("role"), n.get("trait"))
+            indices = {k: substitute_index(v, e) for k, v in dict(n.get("indices") or {}).items()}
+            return symbol(n["name"], indices, n.get("role"), n.get("trait"))
         if t == "op":
             op = n.get("op")
             if op in ("eq", "ne", "lt", "le", "gt", "ge"):
@@ -118,29 +206,19 @@ def to_sympy(
             if op not in _OPS:
                 raise ExprError(f"unknown operation {op!r}")
             arity, fn = _OPS[op]
-            args = [conv(a) for a in n.get("args", ())]
+            args = [conv(a, e) for a in n.get("args", ())]
             if (arity is None and len(args) < 1) or (arity is not None and len(args) != arity):
                 raise ExprError(f"operation {op!r} got {len(args)} arguments")
             return fn(*args)
         if t == "sum":
-            if n.get("excluding"):
-                raise Unsupported("a sum with an excluded index (k != l) is not evaluated symbolically")
-            k = sp.Symbol(n["index"], integer=True)
-            lo, hi = n.get("lower"), n.get("upper")
-            if lo is None or hi is None:
-                raise Unsupported(f"sum over {n['index']!r} has no explicit bounds")
-            body = conv(n["body"])
-            lo_e, hi_e = conv(lo), conv(hi)
-            # The body was built with the index as a plain symbol only if the resolver did so;
-            # an unresolved index is a dummy of the same name.
-            return sp.Sum(body, (k, lo_e, hi_e)).doit() if (lo_e.is_Integer and hi_e.is_Integer) else sp.Sum(body, (k, lo_e, hi_e))
+            return expand_sum(n, e)
         if t == "stat":
             opts = dict(n.get("options") or {})
             if n.get("given"):
-                opts["given"] = [conv(g) for g in n["given"]]
-            return stat(n["stat"], [conv(a) for a in n.get("args", ())], opts)
+                opts["given"] = [conv(g, e) for g in n["given"]]
+            return stat(n["stat"], [conv(a, e) for a in n.get("args", ())], opts)
         if t == "call":
-            return call(n["name"], [conv(a) for a in n.get("args", ())], dict(n.get("options") or {}))
+            return call(n["name"], [conv(a, e) for a in n.get("args", ())], dict(n.get("options") or {}))
         raise ExprError(f"unknown node type {t!r}")
 
-    return conv(tree)
+    return conv(tree, env0)
