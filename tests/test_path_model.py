@@ -109,10 +109,11 @@ def test_every_supported_relation_builds_at_both_stages():
 
 
 def test_the_registry_names_are_covered():
-    """The 18 named relations build, the two sampled ones are refused with a reason."""
+    """The 18 named relations build; the two sampled ones and ``all_pairs`` are refused with a reason."""
     assert len(SUPPORTED_RELATIONS) == 18 and "self" in SUPPORTED_RELATIONS
+    assert set(UNSUPPORTED_RELATIONS) == {"unrelated", "random", "all_pairs"}
     for name in UNSUPPORTED_RELATIONS:
-        with pytest.raises(Unsupported, match="sampled relation"):
+        with pytest.raises(Unsupported, match="every pair" if name == "all_pairs" else "sampled relation"):
             build_path_model(spec(pedigree={"relation": name}))
     with pytest.raises(KeyError):
         relation_pedigree("cousin_twice_removed")
