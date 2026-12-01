@@ -65,6 +65,9 @@ src/pathmgr/
     relation_pedigrees.py  a canonical small pedigree per psgs relation name ("mates", ...)
     path_model.py       builder from a path_model scenario spec (pathmgr.path_model/1) ← PathModel;
                         symbol and node bindings, moment statistics -> engine.cov
+    statements.py       statement evaluators: verdicts on a plan's symbolic claims (holds / violated /
+                        not_applicable), assumptions, diagnosis, chain decomposition ← check_plan;
+                        run as `python -m pathmgr check PLAN -o RESULTS` (src/pathmgr/__main__.py)
 tests/
   conftest.py                 shared helpers: ram_sigma wrapper, canonical() comparison
   battery.py                  THE shared model battery — add models here
@@ -85,6 +88,8 @@ tests/
   test_statements_io.py       plan reader, expression trees, index sums, result records
   test_path_model.py          the path-model builder, every psgs relation, R63; the cross-check with
                               popstatgensim needs POPSTATGENSIM_SRC=<checkout>/src (skips without it)
+  test_statements.py          verdicts, the numeric path, assumptions, the check command; the end-to-end
+                              plan written by popstatgensim needs POPSTATGENSIM_SRC (skips without it)
   test_notebook.py            re-executes the notebook; skips without nbconvert
   fixtures/
     am_equilibrium_handwritten.pmg   superseded encoding, kept as a regression fixture
