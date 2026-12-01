@@ -11,6 +11,8 @@ this package imports from :mod:`pathmgr.core`, never the reverse, and no genetic
 - :mod:`.closed_forms` -- the writeup's own closed forms, kept independent of the engine
 - :mod:`.records`, :mod:`.plan`, :mod:`.exprtree` -- the shared check-result record writer,
   compiled-plan reader and expression-tree-to-sympy conversion (integration with psgs)
+- :mod:`.relation_pedigrees`, :mod:`.path_model` -- a canonical small pedigree per psgs relation
+  name, and the builder from a ``path_model`` scenario spec to one of the models above
 """
 
 from .alleles import AlleleMotif, allele_motif
@@ -30,6 +32,13 @@ from .closed_forms import (
     cov_phenotypic,
     proband_correction,
 )
+from .path_model import (
+    CannotBuild,
+    PathModel,
+    PathModelError,
+    build_path_model,
+    pedigree_from_spec,
+)
 from .pedigree import (
     AMParameters,
     Couple,
@@ -38,6 +47,12 @@ from .pedigree import (
     UnrolledModel,
     am_pedigree,
     g_level_model,
+)
+from .relation_pedigrees import (
+    RELATION_PEDIGREES,
+    SUPPORTED_RELATIONS,
+    UNSUPPORTED_RELATIONS,
+    relation_pedigree,
 )
 from .relatives import (
     RELATIONSHIP_CLASSES,
@@ -66,18 +81,24 @@ from .relatives import (
 
 __all__ = [
     "RELATIONSHIP_CLASSES",
+    "RELATION_PEDIGREES",
     "SCRIPT_CLASSES",
     "SIBLING_LADDER",
+    "SUPPORTED_RELATIONS",
+    "UNSUPPORTED_RELATIONS",
     "WRITEUP_TABLE_CLASSES",
     "AMDynamics",
     "AMParameters",
     "AlleleMotif",
+    "CannotBuild",
     "Couple",
     "Equilibrium",
     "EquilibriumModel",
     "EquilibriumParameters",
     "Individual",
     "MatingChain",
+    "PathModel",
+    "PathModelError",
     "PathProperties",
     "Pedigree",
     "RelationshipClass",
@@ -85,6 +106,7 @@ __all__ = [
     "UnrolledModel",
     "allele_motif",
     "am_pedigree",
+    "build_path_model",
     "chain_weight",
     "chain_weight_cases",
     "class_caption",
@@ -97,9 +119,11 @@ __all__ = [
     "g_level_model",
     "in_law_pedigree",
     "path_example_pedigree",
+    "pedigree_from_spec",
     "plot_trajectories",
     "proband_correction",
     "recursion_from_model",
+    "relation_pedigree",
     "relationship_class",
     "relationship_class_pedigree",
     "remated_individuals",

@@ -1,0 +1,788 @@
+"""Build a pathMgr model from a ``path_model`` scenario spec (``pathmgr.path_model/1``).
+
+The compiled plan (integration design sections 4.5, 5.7 and 7) carries scenarios of kind
+``path_model``: a small, exact statement of *which* of pathMgr's existing models a claim is to be
+checked on. This module reads such a spec and returns the right existing model: the g-level
+pedigree model, unrolled from a random-mating base (:func:`~pathmgr.genetics.pedigree.g_level_model`)
+or at equilibrium (:func:`~pathmgr.genetics.relatives.equilibrium_g_level_model`), the allele-level
+motif (:func:`~pathmgr.genetics.alleles.allele_motif`), or a model written in pathMgr's text
+format. It builds nothing new: the models are the ones the writeup's checks already use, and this
+module only chooses and parameterizes them. Nothing here imports popstatgensim; the two tools meet
+only through the JSON.
+
+The spec
+--------
+``family``
+    ``g_level`` (``y = g + e`` on every individual of a pedigree), ``allele_motif`` (two founders
+    assorting on ``y``, their alleles, and children) or ``text``.
+``stage``
+    ``unrolled`` (from a random-mating base) or ``equilibrium``; required for ``g_level``. An
+    ``allele_motif`` is always unrolled. Omitted for ``text``.
+``pedigree``
+    ``g_level`` only: ``{"relation": name}``, pathMgr's canonical pedigree for a psgs relation name
+    (:mod:`.relation_pedigrees`), or ``{"scenario": name}``, a ``pedigree`` scenario of the plan
+    (``psgs.pedigree/1``: ``individuals`` with ``id``, ``generation``, optional ``mother`` and
+    ``father``, and optional ``matings``).
+``individuals``
+    The document's individual letters, mapped to pedigree keys or to another letter (an alias).
+    With a relation, ``i`` and ``j`` default to the relation's two members in the registry's role
+    order; an allele motif has fixed individuals ``m``, ``p`` (founders) and ``o`` (``o1``, ``o2``,
+    ... with several children).
+``generations_before``
+    Unrolled ``g_level`` only: assortatively mated generations above the pedigree's founders.
+    0 means the founders are the random-mating base, the document's ``t = 0`` mates.
+``mating``
+    ``{"copath": null}`` (or null) is random mating; otherwise the co-path
+    ``{"on": "y", "correlation": "rho_y", "hold": "rho_y"}``.
+``parameters``, ``basis``
+    Numbers for ``V_A0`` (``V_A`` at equilibrium), ``V_E``, ``rho_y`` (and ``beta_k`` for a motif),
+    used for ``approx`` claims and for depths beyond what is tractable symbolically; and the
+    symbols in which the difference of two sides is simplified.
+
+What this module decides, and what it leaves
+--------------------------------------------
+A malformed spec raises :class:`PathModelError`. A well-formed spec pathMgr cannot build (a
+sampled relation, an unsupported assortment variable, a pedigree with overlapping generations)
+raises :class:`CannotBuild`, a subclass of :class:`~pathmgr.genetics.exprtree.Unsupported`, whose
+message is the ``not_applicable`` reason a verdict record carries.
+
+Choices worth knowing about:
+
+- **Generations before.** Instead of building ancestral generations, the pedigree's generation
+  numbers are shifted up by ``generations_before``. Founders carry ``V_A`` of their own
+  generation (``V_A_t``), which is exactly what an ancestral generation would have given them:
+  the pedigree's founders have no common ancestry in either construction, and their covariance
+  comes from the one co-path of their mating.
+- **Random mating** builds the unrolled model with no co-paths and ``rho_y = 0``: ``V_A`` is the
+  base value at every generation, so a random-mating model at ``stage: equilibrium`` is the same
+  model.
+- **Marrying-in founders** belong to the generation they join, as in ``g_level_model``.
+- **Depth.** With ``parameters`` given and more than :data:`SYMBOLIC_DEPTH_LIMIT` generations, an
+  unrolled model is built with numeric coefficients (``AMParameters(values=...)``), because the
+  symbolic engine does not scale past about six generations (``docs/scale_pedigree.md``). At or
+  below the limit the model stays symbolic and :meth:`PathModel.numeric` substitutes the values.
+
+Evaluating a claim
+------------------
+:meth:`PathModel.to_sympy` converts an expression tree with this model's own symbols and nodes.
+A symbol's ``pathmgr`` binding is ``{"symbol": name[, "generation": letter]}`` or
+``{"node": name}``; the individual of a node comes from the sym node's index value (``i``, ``j``,
+``m``, ``p``, ``o``) resolved through ``individuals``. A node leaf is only meaningful inside a
+moment statistic: ``cov``, ``var`` and ``corr`` of linear combinations of nodes become
+``engine.cov``; any other statistic is outside second moments and raises ``Unsupported``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+import sympy as sp
+
+from ..core.model import Model
+from ..core.ram import RAMEngine
+from ..core.text import from_text
+from .alleles import AlleleMotif, allele_motif
+from .exprtree import ExprError, Unsupported, to_sympy
+from .pedigree import AMParameters, Pedigree, UnrolledModel, g_level_model
+from .relation_pedigrees import relation_pedigree
+from .relatives import EquilibriumModel, EquilibriumParameters, equilibrium_g_level_model
+
+__all__ = [
+    "SCHEMA",
+    "SYMBOLIC_DEPTH_LIMIT",
+    "CannotBuild",
+    "PathModel",
+    "PathModelError",
+    "build_path_model",
+    "pedigree_from_spec",
+]
+
+SCHEMA = "pathmgr.path_model/1"
+PEDIGREE_SCHEMA = "psgs.pedigree/1"
+FAMILIES = ("g_level", "allele_motif", "text")
+STAGES = ("unrolled", "equilibrium")
+#: Generations (including ``generations_before``) up to which an unrolled model stays symbolic
+#: when numeric ``parameters`` are also given. See ``docs/scale_pedigree.md``.
+SYMBOLIC_DEPTH_LIMIT = 6
+
+_NODE = "node::"
+
+
+class PathModelError(ValueError):
+    """A path-model spec that does not follow ``pathmgr.path_model/1``."""
+
+
+class CannotBuild(Unsupported):
+    """A well-formed spec pathMgr cannot build; the message is the ``not_applicable`` reason."""
+
+
+# ======================================================================================
+# the pedigree of a psgs.pedigree/1 scenario
+# ======================================================================================
+def pedigree_from_spec(spec: Mapping) -> Pedigree:
+    """A :class:`Pedigree` from a ``psgs.pedigree/1`` spec.
+
+    Generations are shifted so the oldest is 0. Raises :class:`PathModelError` for a malformed
+    spec and :class:`CannotBuild` for one pathMgr's model cannot represent: an individual with
+    exactly one known parent, a parent not exactly one generation above its child, a mating
+    between generations, or a mating loop.
+    """
+    if spec.get("schema") != PEDIGREE_SCHEMA:
+        raise PathModelError(f"expected pedigree schema {PEDIGREE_SCHEMA!r}, got {spec.get('schema')!r}")
+    rows = list(spec.get("individuals") or ())
+    if not rows:
+        raise PathModelError("a pedigree needs at least one individual")
+    by_id: dict[str, dict] = {}
+    for row in rows:
+        if "id" not in row or "generation" not in row:
+            raise PathModelError(f"pedigree individual needs 'id' and 'generation': {row!r}")
+        key = str(row["id"])
+        if key in by_id:
+            raise PathModelError(f"duplicate individual id {key!r}")
+        by_id[key] = row
+    base = min(int(r["generation"]) for r in rows)
+    pedigree = Pedigree()
+    for key, row in by_id.items():
+        mother, father = row.get("mother"), row.get("father")
+        if (mother is None) != (father is None):
+            raise CannotBuild(
+                f"individual {key!r} has exactly one known parent; pathMgr's transmission model "
+                "needs both parents or neither"
+            )
+        for parent in (mother, father):
+            if parent is None:
+                continue
+            if str(parent) not in by_id:
+                raise PathModelError(f"individual {key!r} names unknown parent {parent!r}")
+            if int(by_id[str(parent)]["generation"]) != int(row["generation"]) - 1:
+                raise CannotBuild(
+                    f"individual {key!r} and its parent {parent!r} are not in adjacent generations; "
+                    "pathMgr's unroll has discrete generations"
+                )
+        pedigree.add(key, int(row["generation"]) - base,
+                     None if mother is None else str(mother), None if father is None else str(father))
+    pairs: list[tuple[str, str]] = []
+    for key, row in by_id.items():
+        if row.get("mother") is not None:
+            pair = (str(row["mother"]), str(row["father"]))
+            if pair not in pairs:
+                pairs.append(pair)
+    for pair in spec.get("matings") or ():
+        a, b = (str(x) for x in pair)
+        for who in (a, b):
+            if who not in by_id:
+                raise PathModelError(f"mating names unknown individual {who!r}")
+        if (a, b) not in pairs and (b, a) not in pairs:
+            pairs.append((a, b))
+    for a, b in pairs:
+        try:
+            pedigree.mate(a, b)
+        except ValueError as err:
+            raise CannotBuild(f"mating {a!r} x {b!r}: {err}") from err
+    if pedigree.has_mating_loop():
+        raise CannotBuild(
+            "the pedigree's mating graph has a loop; the closed forms and the co-path engine "
+            "assume No-mating-loops"
+        )
+    return pedigree
+
+
+def _shifted(pedigree: Pedigree, by: int) -> Pedigree:
+    """The same pedigree with every generation number raised by ``by``."""
+    if by == 0:
+        return pedigree
+    out = Pedigree()
+    for key, person in pedigree.individuals.items():
+        out.add(key, person.generation + by, person.maternal, person.paternal, person.role)
+    for couple in pedigree.couples:
+        out.mate(couple.maternal, couple.paternal)
+    return out
+
+
+def _without_couples(pedigree: Pedigree) -> Pedigree:
+    out = Pedigree()
+    for key, person in pedigree.individuals.items():
+        out.add(key, person.generation, person.maternal, person.paternal, person.role)
+    return out
+
+
+# ======================================================================================
+# spec validation
+# ======================================================================================
+def _validate(spec: Mapping) -> dict:
+    """Check the spec's shape and fill the defaults; returns a normalized copy."""
+    if not isinstance(spec, Mapping):
+        raise PathModelError("a path-model spec must be an object")
+    if spec.get("schema") != SCHEMA:
+        raise PathModelError(f"expected schema {SCHEMA!r}, got {spec.get('schema')!r}")
+    family = spec.get("family")
+    if family not in FAMILIES:
+        raise PathModelError(f"family must be one of {FAMILIES}, got {family!r}")
+    out: dict[str, Any] = dict(spec)
+    stage = spec.get("stage")
+    gb = spec.get("generations_before") or 0
+    if not isinstance(gb, int) or isinstance(gb, bool) or gb < 0:
+        raise PathModelError(f"generations_before must be a non-negative integer, got {gb!r}")
+    out["generations_before"] = gb
+
+    mating = spec.get("mating")
+    copath = None if mating is None else mating.get("copath")
+    if copath is not None:
+        if not isinstance(copath, Mapping) or "on" not in copath:
+            raise PathModelError("mating.copath needs 'on' (the variable matched on)")
+        hold = copath.get("hold", "rho_y")
+        if hold not in ("rho_y", "mu"):
+            raise PathModelError(f"mating.copath.hold must be 'rho_y' or 'mu', got {hold!r}")
+        copath = {"on": copath["on"], "correlation": copath.get("correlation") or "rho_y", "hold": hold}
+    out["mating"] = {"copath": copath}
+
+    if family == "g_level":
+        if stage not in STAGES:
+            raise PathModelError(f"a g_level spec needs stage in {STAGES}, got {stage!r}")
+        ped = spec.get("pedigree")
+        if not isinstance(ped, Mapping) or len(ped) != 1 or next(iter(ped)) not in ("relation", "scenario"):
+            raise PathModelError("pedigree must be exactly one of {'relation': name} or {'scenario': name}")
+        if stage == "equilibrium" and gb:
+            raise PathModelError("generations_before applies to the unrolled stage only")
+    elif family == "allele_motif":
+        if spec.get("pedigree") is not None:
+            raise PathModelError("pedigree applies to family g_level only")
+        if stage not in (None, "unrolled", "equilibrium"):
+            raise PathModelError(f"unknown stage {stage!r}")
+        if gb:
+            raise PathModelError("generations_before applies to unrolled g_level only")
+        for key, default in (("n_variants", 2), ("n_children", 1)):
+            n = spec.get(key, default)
+            if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+                raise PathModelError(f"{key} must be a positive integer, got {n!r}")
+            out[key] = n
+    else:
+        if not isinstance(spec.get("text"), str) or not spec["text"].strip():
+            raise PathModelError("family text needs the model source in 'text'")
+        if gb:
+            raise PathModelError("generations_before applies to unrolled g_level only")
+    params = spec.get("parameters")
+    if params is not None:
+        if not isinstance(params, Mapping):
+            raise PathModelError("parameters must be null or an object of numbers")
+        for k, v in params.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise PathModelError(f"parameter {k!r} must be a number, got {v!r}")
+    return out
+
+
+def _rational(x: int | float) -> sp.Rational:
+    return sp.Rational(repr(x)) if isinstance(x, float) else sp.Rational(x)
+
+
+# ======================================================================================
+# the built model
+# ======================================================================================
+@dataclass
+class PathModel:
+    """A built path model with the names and callbacks needed to evaluate claims on it."""
+
+    spec: dict
+    family: str
+    stage: str | None
+    model: Model
+    #: ``UnrolledModel`` | ``EquilibriumModel`` | ``AlleleMotif`` | ``None`` (text)
+    built: Any
+    pedigree: Pedigree | None
+    #: document letter -> pedigree key (or motif individual), as given and defaulted
+    individuals: dict[str, str]
+    parameters: dict[str, sp.Expr] = field(default_factory=dict)
+    numeric_build: bool = False
+    random_mating: bool = False
+    relation: str | None = None
+    #: the symbol name of the correlation between mates (``mating.copath.correlation``)
+    correlation: str = "rho_y"
+    basis: tuple[str, ...] = ()
+    _engine: RAMEngine | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def stationary(self) -> bool:
+        """True when no quantity depends on the generation (equilibrium, or random mating)."""
+        return isinstance(self.built, EquilibriumModel) or self.random_mating
+
+    # -- engine -------------------------------------------------------------------------
+    @property
+    def engine(self) -> RAMEngine:
+        if self._engine is None:
+            self._engine = RAMEngine(self.model)
+        return self._engine
+
+    def cov(self, x: str, y: str, **kwargs) -> sp.Expr:
+        return self.engine.cov(x, y, **kwargs)
+
+    def var(self, x: str, **kwargs) -> sp.Expr:
+        return self.engine.var(x, **kwargs)
+
+    # -- individuals and nodes ------------------------------------------------------------
+    def _keys(self) -> tuple[str, ...]:
+        if self.pedigree is not None:
+            return tuple(self.pedigree.individuals)
+        if isinstance(self.built, AlleleMotif):
+            return self.built.individuals
+        return ()
+
+    def resolve_individual(self, letter: Any) -> str:
+        """The pedigree key (or motif individual) a document letter names."""
+        seen: list[str] = []
+        current = str(letter)
+        while True:
+            if current in self.individuals:
+                if current in seen:
+                    raise Unsupported(f"individuals: alias cycle through {current!r}")
+                seen.append(current)
+                target = self.individuals[current]
+                if target in self._keys() or (self.family == "text" and target not in self.individuals):
+                    return target  # a text model's individuals are the suffixes of its node names
+                current = target
+                continue
+            if current in self._keys():
+                return current
+            raise Unsupported(f"the individual {str(letter)!r} is not defined in this path model")
+
+    def node(self, node: str, individual: Any = None, site: Any = None, origin: Any = None) -> str:
+        """The model's node name for ``{"node": node}`` of an individual (and site, origin)."""
+        if self.family == "allele_motif":
+            return self._motif_node(node, individual, site, origin)
+        if individual is None:
+            name = node
+        else:
+            name = f"{node}_{self.resolve_individual(individual)}"
+        if self.family == "g_level" and node not in ("g", "e", "y", "s"):
+            raise Unsupported(f"node {node!r} does not exist in a g_level model (g, e, y, s do)")
+        if not self.model.has_var(name):
+            raise Unsupported(f"the model has no node {name!r}")
+        return name
+
+    def _motif_node(self, node: str, individual: Any, site: Any, origin: Any) -> str:
+        motif: AlleleMotif = self.built
+        who = self.resolve_individual(individual) if individual is not None else None
+        if node in ("g", "e", "y"):
+            if who is None:
+                raise Unsupported(f"node {node!r} needs an individual")
+            return getattr(motif, node)(who)
+        if node in ("x", "z", "s"):
+            if who is None or site is None:
+                raise Unsupported(f"node {node!r} of an allele motif needs an individual and a site")
+            k = _int(site, "site")
+            if not 0 <= k < motif.n_variants:
+                raise Unsupported(f"site {k} is outside the motif's {motif.n_variants} variants")
+            if node == "x":
+                return motif.x(who, k)
+            if origin is None:
+                raise Unsupported(f"node {node!r} needs an origin (m or p)")
+            o = {"m": "mat", "mat": "mat", "p": "pat", "pat": "pat"}.get(str(origin))
+            if o is None:
+                raise Unsupported(f"unknown origin {origin!r}; use m or p")
+            return motif.z(who, o, k) if node == "z" else motif.s(who, o, k)
+        raise Unsupported(f"node {node!r} does not exist in an allele motif (g, e, y, x, z, s do)")
+
+    # -- symbols --------------------------------------------------------------------------
+    def _known(self, name: str) -> bool:
+        return name in self.model.symbols._symbols
+
+    def _generation_index(self, generation: Any) -> int:
+        if generation is None:
+            return 0
+        t = _int(generation, "generation")
+        if t < 0:
+            raise Unsupported(f"generation {t} is before the base population")
+        return t
+
+    def symbol(self, name: str, generation: Any = None) -> sp.Expr:
+        """The sympy expression of a pathMgr symbol, by the document's name for it.
+
+        ``V_A``, ``V_Y`` (``V_P``), ``rho_g``, ``mu`` are per generation in an unrolled model
+        (``generation`` is a 0-based integer; none means the base) and constant at equilibrium
+        and under random mating. ``V_A0`` is the base-population additive variance, ``V_E`` the
+        environmental variance, ``rho_y`` the correlation between mates (under the name the
+        spec's ``mating.copath.correlation`` gives it).
+        """
+        b = self.built
+        if isinstance(b, UnrolledModel):
+            n = len(b.V_A)
+            t = 0 if self.random_mating else self._generation_index(generation)
+            if t >= n:
+                raise Unsupported(
+                    f"generation {t} is beyond this model's {n} generations (generations_before "
+                    "plus the pedigree's)"
+                )
+            table = {
+                "V_A0": b.V_A0, "V_A": b.V_A[t], "V_E": b.V_E, "V_P": b.V_P[t], "V_Y": b.V_P[t],
+                "rho_y": b.rho_y, "rho_g": b.rho_g[t], "mu": b.mu[t], "V_K": b.V_K,
+                "h2": b.V_A[t] / b.V_P[t],
+            }
+        elif isinstance(b, EquilibriumModel):
+            table = {
+                "V_A": b.V_A, "V_E": b.V_E, "V_P": b.V_Y, "V_Y": b.V_Y, "rho_y": b.rho_y,
+                "rho_g": b.rho_g, "V_K": b.V_K, "h2": b.h2,
+                # eq:VA-eq: V_A = V_A(0)/(1 - rho_g), and V_K = V_A(0)/2
+                "V_A0": 2 * b.V_K,
+            }
+        elif isinstance(b, AlleleMotif):
+            table = {
+                "V_A0": b.V_A, "V_A": b.V_A, "V_E": b.V_E, "V_P": b.V_P, "V_Y": b.V_P,
+                "rho_y": b.rho_y, "rho_g": b.rho_g, "mu": b.mu,
+            }
+            for k, beta in enumerate(b.betas):
+                table[f"beta_{k}"] = beta
+        else:
+            table = {}
+        if name in table:
+            return table[name]
+        if self._known(name):
+            return self.model.sym(name)
+        raise Unsupported(f"the path model has no symbol {name!r}")
+
+    # -- parameters, basis ---------------------------------------------------------------
+    def numeric(self, expr: sp.Expr) -> sp.Expr:
+        """``expr`` at the spec's ``parameters`` (a no-op for a numeric build or none given).
+
+        An unrolled model's ``V_A_t`` are first resolved forward from ``V_A0``.
+        """
+        if not self.parameters or self.numeric_build:
+            return expr
+        values = {}
+        for k, v in self.parameters.items():
+            name = self.correlation if k == "rho_y" else k
+            if self._known(name):
+                values[self.model.sym(name)] = v
+        if isinstance(self.built, UnrolledModel):
+            expr = expr.subs(self.built.recursion_substitutions())
+        return expr.subs(values)
+
+    def reduce(self, expr: sp.Expr) -> sp.Expr:
+        """``expr`` in the base symbols: an unrolled model's ``V_A_t`` resolved from ``V_A0``."""
+        if isinstance(self.built, UnrolledModel) and not self.numeric_build:
+            expr = expr.subs(self.built.recursion_substitutions())
+        return sp.cancel(sp.together(expr))
+
+    def difference_is_zero(self, lhs: sp.Expr, rhs: sp.Expr) -> bool:
+        """Does ``lhs - rhs`` simplify to zero in this model's base symbols?"""
+        return sp.simplify(self.reduce(lhs - rhs)) == 0
+
+    # -- index sets for sums -------------------------------------------------------------
+    def index_sets(self) -> dict[str, Any]:
+        """Elements per index type for :func:`~pathmgr.genetics.exprtree.to_sympy`.
+
+        A string value is the reason that set does not exist here (raised as ``Unsupported``).
+        """
+        sets: dict[str, Any] = {
+            "relation": "a sum over relations is not a dimension of a path model",
+        }
+        if isinstance(self.built, AlleleMotif):
+            sets["site"] = list(range(self.built.n_variants))
+            sets["individual"] = list(self.built.individuals)
+            sets["origin"] = ["m", "p"]
+            sets["generation"] = "an allele motif has no generation index"
+        elif self.family == "g_level":
+            sets["site"] = ("sites exist only in family allele_motif; this scenario is a g_level "
+                            "model, where a sum over sites is not evaluated unless the symbol "
+                            "table binds the whole term to a pathMgr symbol")
+            sets["individual"] = list(self.pedigree.individuals)
+            sets["generation"] = list(range(self.pedigree.n_generations))
+            sets["origin"] = "origins of alleles exist only in family allele_motif"
+        else:
+            sets["site"] = sets["individual"] = sets["generation"] = sets["origin"] = (
+                "a text model declares no index sets"
+            )
+        return sets
+
+    # -- evaluating trees ----------------------------------------------------------------
+    def symbol_resolver(self, symbols: Mapping[str, Any] | None = None):
+        """The ``symbol`` callback of :func:`to_sympy` for this model.
+
+        ``symbols`` maps a symbol id to its plan entry (``PlanSymbol``): its ``pathmgr`` binding
+        and the index types that say which index of a node is the individual, the site, the origin.
+        """
+
+        def resolve(name: str, indices: dict, role: str | None, trait: str | None) -> sp.Expr:
+            if trait:
+                raise Unsupported(f"symbol {name!r}: a path model has one trait, got {trait!r}")
+            entry = symbols.get(name) if symbols is not None else None
+            if symbols is not None and entry is None:
+                raise Unsupported(f"symbol {name!r} is not in the symbol table")
+            binding = getattr(entry, "pathmgr", None) if entry is not None else {"symbol": name}
+            if not binding:
+                raise Unsupported(f"symbol {name!r} has no pathmgr binding")
+            if "node" in binding:
+                return self._node_leaf(binding["node"], indices, role, getattr(entry, "indices", {}))
+            if "symbol" in binding:
+                gen = None
+                if binding.get("generation") is not None:
+                    letter = binding["generation"]
+                    if letter in indices:
+                        gen = indices[letter]
+                    elif not self.stationary:
+                        raise Unsupported(
+                            f"symbol {name!r}: generation letter {letter!r} has no index value, "
+                            "and an unrolled model has a different value in every generation"
+                        )
+                return self.symbol(_templated(binding["symbol"], indices), gen)
+            raise Unsupported(f"symbol {name!r}: unrecognized pathmgr binding {binding!r}")
+
+        return resolve
+
+    def _node_leaf(self, node: str, indices: dict, role: str | None, types: Mapping[str, str]) -> sp.Expr:
+        def pick(kind: str) -> Any:
+            letters = [k for k, ty in types.items() if ty == kind and k in indices]
+            if len(letters) > 1:
+                raise Unsupported(f"node {node!r}: several {kind} indices")
+            return indices[letters[0]] if letters else None
+
+        individual = pick("individual")
+        site = pick("site")
+        origin = pick("origin")
+        if not types:  # a symbol table without index types: infer from what the values resolve to
+            for k, v in indices.items():
+                try:
+                    self.resolve_individual(v)
+                    individual = individual if individual is not None else v
+                except Unsupported:
+                    if _is_int(v):
+                        site = v
+                    elif str(v) in ("m", "p", "mat", "pat"):
+                        origin = v
+        if individual is None and role is not None:
+            if role in ("mother", "father"):
+                raise Unsupported(
+                    f"node {node!r} with role {role!r}: the parent of an individual is not a "
+                    "document letter pathMgr can resolve"
+                )
+            individual = role  # the member of a pair, y[j]: the letter j resolves through individuals
+        return sp.Symbol(_NODE + self.node(node, individual, site, origin))
+
+    def stat_resolver(self):
+        """The ``stat`` callback of :func:`to_sympy`: ``cov``, ``var``, ``corr`` of nodes."""
+
+        def nodes_of(arg: sp.Expr) -> dict[str, sp.Expr]:
+            gens = sorted((s for s in arg.free_symbols if s.name.startswith(_NODE)), key=str)
+            if not gens:
+                raise Unsupported("a moment statistic of something with no model node")
+            poly = sp.Poly(sp.expand(arg), *gens)
+            coeffs: dict[str, sp.Expr] = {}
+            for monom, coeff in poly.terms():
+                degree = sum(monom)
+                if degree == 0:
+                    continue  # a constant shifts the mean, not the second moments
+                if degree > 1:
+                    raise Unsupported("a moment statistic of an expression that is not linear in nodes")
+                gen = gens[monom.index(1)]
+                coeffs[gen.name[len(_NODE):]] = coeff
+            return coeffs
+
+        def covariance(a: sp.Expr, b: sp.Expr) -> sp.Expr:
+            total = sp.Integer(0)
+            for x, cx in nodes_of(a).items():
+                for y, cy in nodes_of(b).items():
+                    total += cx * cy * self.cov(x, y)
+            return total
+
+        def stat(kind: str, args: list, options: dict) -> sp.Expr:
+            if options.get("given"):
+                raise Unsupported("a conditional statistic is outside second moments")
+            for key in options:
+                if key not in ("pairs", "symmetrize", "aggregate"):
+                    raise Unsupported(f"statistic option {key!r} is not evaluated by pathMgr")
+            if kind == "var" and len(args) == 1:
+                return covariance(args[0], args[0])
+            if kind == "cov" and len(args) == 2:
+                return covariance(args[0], args[1])
+            if kind == "corr" and len(args) == 2:
+                a, b = args
+                na, nb = nodes_of(a), nodes_of(b)
+                if len(na) == len(nb) == 1 and all(c == 1 for c in (*na.values(), *nb.values())):
+                    return self.engine.corr(next(iter(na)), next(iter(nb)))
+                return covariance(a, b) / sp.sqrt(covariance(a, a) * covariance(b, b))
+            raise Unsupported(f"statistic {kind!r} is outside second moments")
+
+        return stat
+
+    def to_sympy(self, tree: dict, symbols: Mapping[str, Any] | None = None,
+                 env: Mapping[str, Any] | None = None) -> sp.Expr:
+        """An expression tree as a sympy expression over this model's symbols.
+
+        ``symbols`` is the plan's symbol table (``Plan.symbols``); ``env`` binds the claim's
+        ``for`` letters to values. A node outside a moment statistic raises ``Unsupported``.
+        """
+        expr = to_sympy(tree, symbol=self.symbol_resolver(symbols), stat=self.stat_resolver(),
+                        env=env, index_sets=self.index_sets())
+        if any(s.name.startswith(_NODE) for s in expr.free_symbols):
+            raise Unsupported("a model node used outside a moment statistic")
+        return expr
+
+
+def _templated(name: str, indices: dict) -> str:
+    """``beta_k`` with ``{"k": 2}`` is ``beta_2``; ``beta_{k}`` likewise."""
+    for letter, value in indices.items():
+        name = re.sub(rf"(?<=_)\{{?{re.escape(str(letter))}\}}?$", str(value), name)
+    return name
+
+
+def _is_int(v: Any) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    return isinstance(v, str) and re.fullmatch(r"-?\d+", v.strip()) is not None
+
+
+def _int(v: Any, what: str) -> int:
+    if not _is_int(v):
+        raise Unsupported(f"the {what} index {v!r} is not resolved to an integer")
+    return int(v)
+
+
+# ======================================================================================
+# the builder
+# ======================================================================================
+def build_path_model(spec: Mapping, scenarios: Mapping[str, Any] | None = None) -> PathModel:
+    """Build the pathMgr model a ``path_model`` scenario spec asks for.
+
+    ``scenarios`` maps scenario names to ``Scenario`` objects (or their ``{"kind", "spec"}``
+    dicts); only needed when the spec's pedigree is ``{"scenario": name}``.
+    """
+    s = _validate(spec)
+    family = s["family"]
+    if family == "g_level":
+        return _build_g_level(s, scenarios or {})
+    if family == "allele_motif":
+        return _build_motif(s)
+    return _build_text(s)
+
+
+def _parameters(s: dict, allowed: tuple[str, ...]) -> dict[str, sp.Rational]:
+    params = s.get("parameters") or {}
+    out = {}
+    for k, v in params.items():
+        if allowed and k not in allowed:
+            raise PathModelError(f"parameter {k!r} does not belong to this model; use {list(allowed)}")
+        out[k] = _rational(v)
+    return out
+
+
+def _individual_map(s: dict, defaults: dict[str, str]) -> dict[str, str]:
+    given = s.get("individuals") or {}
+    if not isinstance(given, Mapping):
+        raise PathModelError("individuals must map letters to pedigree keys or aliases")
+    return {**defaults, **{str(k): str(v) for k, v in given.items()}}
+
+
+def _scenario_spec(scenarios: Mapping[str, Any], name: str) -> dict:
+    if name not in scenarios:
+        raise PathModelError(f"pedigree names scenario {name!r}, which the plan does not have")
+    sc = scenarios[name]
+    kind = getattr(sc, "kind", None) or (sc.get("kind") if isinstance(sc, Mapping) else None)
+    spec = getattr(sc, "spec", None) if not isinstance(sc, Mapping) else sc.get("spec")
+    if kind != "pedigree":
+        raise PathModelError(f"scenario {name!r} is of kind {kind!r}, not a pedigree")
+    return spec
+
+
+def _build_g_level(s: dict, scenarios: Mapping[str, Any]) -> PathModel:
+    stage = s["stage"]
+    ped_ref = s["pedigree"]
+    relation = None
+    if "relation" in ped_ref:
+        entry = relation_pedigree(ped_ref["relation"])
+        pedigree = entry.pedigree()
+        relation = entry.name
+        defaults = {"i": entry.i, "j": entry.j}
+    else:
+        pedigree = pedigree_from_spec(_scenario_spec(scenarios, ped_ref["scenario"]))
+        defaults = {}
+    individuals = _individual_map(s, defaults)
+    copath = s["mating"]["copath"]
+    if copath is not None and copath["on"] != "y":
+        raise CannotBuild(
+            f"assortment on {copath['on']!r}: pathMgr's g_level model matches on the phenotype y only"
+        )
+    random_mating = copath is None
+    correlation = "rho_y" if random_mating else copath["correlation"]
+    hold = "rho_y" if random_mating else copath["hold"]
+
+    unrolled = stage == "unrolled" or random_mating
+    if not unrolled and hold == "mu":
+        raise CannotBuild("the equilibrium model holds rho_y; a model holding mu is not stationary")
+    depth_shift = s["generations_before"]
+    pedigree = _shifted(pedigree, depth_shift)
+    allowed = ("V_A0", "V_E", "rho_y", "mu") if unrolled else ("V_A", "V_E", "rho_y")
+    parameters = _parameters(s, allowed)
+    if random_mating:
+        parameters.pop("rho_y", None)
+    label = relation or ped_ref.get("scenario")
+
+    if unrolled:
+        numeric = False
+        if random_mating:
+            # no co-paths and rho_y = 0, so V_A(t) = V_A0 at every generation; V_A0 and V_E stay symbols
+            ped = _without_couples(pedigree)
+            am = AMParameters(hold="rho_y", values={"rho_y": sp.Integer(0)},
+                              phenotypic_correlation=correlation)
+        else:
+            ped = pedigree
+            numeric = bool(parameters) and pedigree.n_generations > SYMBOLIC_DEPTH_LIMIT
+            am = AMParameters(hold=hold, values=dict(parameters) if numeric else None,
+                              phenotypic_correlation=correlation)
+        built = g_level_model(ped, am, name=f"path model: {label}")
+        return PathModel(
+            spec=s, family="g_level", stage=stage, model=built.model, built=built, pedigree=ped,
+            individuals=individuals, parameters=parameters, numeric_build=numeric,
+            random_mating=random_mating, relation=relation, correlation=correlation,
+            basis=tuple(s.get("basis") or ("V_A0", "V_E", correlation)),
+        )
+
+    eq = EquilibriumParameters(phenotypic_correlation=correlation)
+    built = equilibrium_g_level_model(pedigree, eq, name=f"path model at equilibrium: {label}")
+    return PathModel(
+        spec=s, family="g_level", stage=stage, model=built.model, built=built, pedigree=pedigree,
+        individuals=individuals, parameters=parameters, relation=relation, correlation=correlation,
+        basis=tuple(s.get("basis") or ("V_A", "V_E", correlation)),
+    )
+
+
+def _build_motif(s: dict) -> PathModel:
+    if s.get("stage") == "equilibrium":
+        raise CannotBuild("an allele motif is always unrolled: it has one base generation and its children")
+    copath = s["mating"]["copath"]
+    if copath is not None and copath["on"] != "y":
+        raise CannotBuild(
+            f"assortment on {copath['on']!r}: pathMgr's allele motif matches on the phenotype y only"
+        )
+    params = _parameters(s, ("V_E", "rho_y", *(f"beta_{k}" for k in range(s["n_variants"]))))
+    if "V_A0" in (s.get("parameters") or {}):
+        raise PathModelError(
+            "V_A0 is not a parameter of an allele motif (it is the sum of the squared effects); "
+            "give beta_0, beta_1, ... instead"
+        )
+    random_mating = copath is None
+    correlation = "rho_y" if random_mating else copath["correlation"]
+    motif = allele_motif(
+        n_variants=s["n_variants"], n_children=s["n_children"],
+        rho_y=0 if random_mating else correlation, name="path model: allele motif",
+    )
+    letters = {w: w for w in motif.individuals}
+    individuals = _individual_map(s, letters)
+    return PathModel(
+        spec=s, family="allele_motif", stage="unrolled", model=motif.model, built=motif,
+        pedigree=None, individuals=individuals, parameters=params, random_mating=random_mating,
+        correlation=correlation, basis=tuple(s.get("basis") or ("beta_k", "V_E", correlation)),
+    )
+
+
+def _build_text(s: dict) -> PathModel:
+    try:
+        model = from_text(s["text"], name="path model: text")
+    except Exception as err:  # the text front end's own errors carry the line
+        raise PathModelError(f"the model text does not parse: {err}") from err
+    return PathModel(
+        spec=s, family="text", stage=None, model=model, built=None, pedigree=None,
+        individuals=_individual_map(s, {}), parameters=_parameters(s, ()),
+        basis=tuple(s.get("basis") or ()),
+    )

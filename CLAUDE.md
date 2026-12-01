@@ -59,6 +59,12 @@ src/pathmgr/
     relatives.py        covariance between relatives AT equilibrium ← RelativeOracle
                         the STATIONARY model; a different object from pedigree.py's unroller
     closed_forms.py     the writeup's own closed forms, hand-transcribed, engine-free BY DESIGN
+    records.py          check-result record writer (psgs.check_result/1), no popstatgensim import
+    plan.py             reader of the compiled plan (psgs.plan/1): symbols, scenarios, claims
+    exprtree.py         expression trees (JSON) to sympy; index sums expanded over a model's sets
+    relation_pedigrees.py  a canonical small pedigree per psgs relation name ("mates", ...)
+    path_model.py       builder from a path_model scenario spec (pathmgr.path_model/1) ← PathModel;
+                        symbol and node bindings, moment statistics -> engine.cov
 tests/
   conftest.py                 shared helpers: ram_sigma wrapper, canonical() comparison
   battery.py                  THE shared model battery — add models here
@@ -76,6 +82,9 @@ tests/
   test_relative_covariance_section1.py   Section 1 derived by the engine
   test_am_lineage.py          the directed AM encoding: lineal result, equilibrium, mate corr
   test_relative_covariance_section23.py  section 2.3: 16 relationship classes, engine vs closed form
+  test_statements_io.py       plan reader, expression trees, index sums, result records
+  test_path_model.py          the path-model builder, every psgs relation, R63; the cross-check with
+                              popstatgensim needs POPSTATGENSIM_SRC=<checkout>/src (skips without it)
   test_notebook.py            re-executes the notebook; skips without nbconvert
   fixtures/
     am_equilibrium_handwritten.pmg   superseded encoding, kept as a regression fixture
