@@ -32,7 +32,7 @@ from .placement import (
     DEFAULT_LOOP_DIRECTION,
     DEFAULT_LOOP_LOOSENESS,
     boundary_point,
-    labelled_edges,
+    labeled_edges,
     node_rect,
     place_labels,
     route_edges,
@@ -128,17 +128,17 @@ def draw_on_axes(
     highlighting = highlight is not None
 
     coding = style.coefficient_coding(model, highlighting=highlighting)
-    placements = place_labels(model, layout, style, labelled_edges(model, style, coding))
+    placements = place_labels(model, layout, style, labeled_edges(model, style, coding))
     bends = route_edges(model, layout, style) if style.route_edges_around_nodes else {}
     rects = {name: node_rect(name, model, layout, style) for name in model.names}
 
-    def colour_for(default: str, is_hot: bool, coded=None) -> str:
+    def color_for(default: str, is_hot: bool, coded=None) -> str:
         if is_hot:
-            return style.highlight_colour
+            return style.highlight_color
         if highlighting and style.fade_unhighlighted:
-            return style.faded_colour
+            return style.faded_color
         if coded is not None:
-            return coded.colour
+            return coded.color
         return default
 
     def dashes_for(coded):
@@ -162,7 +162,7 @@ def draw_on_axes(
             ha="center",
             va="center",
             fontsize=7,
-            color=colour_for("black", is_hot),
+            color=color_for("black", is_hot),
             zorder=6,
             bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.9),
         )
@@ -178,7 +178,7 @@ def draw_on_axes(
                 rect.width,
                 rect.height,
                 facecolor=style.node_fill,
-                edgecolor=style.node_colour,
+                edgecolor=style.node_color,
                 zorder=1,
             )
         else:
@@ -187,7 +187,7 @@ def draw_on_axes(
                 rect.width,
                 rect.height,
                 facecolor=style.node_fill,
-                edgecolor=style.node_colour,
+                edgecolor=style.node_color,
                 zorder=1,
             )
         axes.add_patch(patch)
@@ -222,7 +222,7 @@ def draw_on_axes(
                 shrinkA=0,
                 shrinkB=0,
                 linewidth=width_for(style.directed_width, is_hot),
-                color=colour_for(style.directed_colour, is_hot, coded),
+                color=color_for(style.directed_color, is_hot, coded),
                 linestyle=(0, dashes_for(coded)) if coded is not None else "solid",
                 zorder=2,
             )
@@ -239,7 +239,7 @@ def draw_on_axes(
         if edge.is_variance and not style.draws_variance(is_hot):
             continue
         coded = coding.for_edge("bidirected", (edge.a, edge.b))
-        colour = colour_for(style.bidirected_colour, is_hot, coded)
+        color = color_for(style.bidirected_color, is_hot, coded)
         width = width_for(style.bidirected_width, is_hot)
         dashes = dashes_for(coded)
         text = "" if coded is not None else style.edge_label((edge.a, edge.b), edge.value)
@@ -270,7 +270,7 @@ def draw_on_axes(
                     arrowstyle="<|-|>",
                     mutation_scale=style.arrow_head_size * 0.6,
                     linewidth=width,
-                    color=colour,
+                    color=color,
                     linestyle=(0, dashes) if dashes else "solid",
                     zorder=2,
                 )
@@ -296,7 +296,7 @@ def draw_on_axes(
                     shrinkA=0,
                     shrinkB=0,
                     linewidth=width,
-                    color=colour,
+                    color=color,
                     linestyle=(0, dashes) if dashes else "solid",
                     zorder=2,
                 )
@@ -327,7 +327,7 @@ def draw_on_axes(
                 shrinkA=0,
                 shrinkB=0,
                 linewidth=width_for(style.copath_width, is_hot),
-                color=colour_for(style.copath_colour, is_hot),
+                color=color_for(style.copath_color, is_hot),
                 zorder=2,
             )
         )
@@ -348,7 +348,7 @@ def draw_on_axes(
             [placement.point[0], placement.leader_to[0]],
             [placement.point[1], placement.leader_to[1]],
             linewidth=style.leader_width,
-            color=style.leader_colour,
+            color=style.leader_color,
             zorder=4,
             solid_capstyle="butt",
         )
@@ -381,11 +381,11 @@ def _draw_legend(axes, style: DiagramStyle) -> None:
     from matplotlib.lines import Line2D
 
     handles = [
-        Line2D([0], [0], color=style.directed_colour, lw=style.directed_width, marker=">",
+        Line2D([0], [0], color=style.directed_color, lw=style.directed_width, marker=">",
                markersize=5, label="directed: causal effect"),
-        Line2D([0], [0], color=style.bidirected_colour, lw=style.bidirected_width, marker="d",
+        Line2D([0], [0], color=style.bidirected_color, lw=style.bidirected_width, marker="d",
                markersize=4, label="bidirected: exogenous covariance"),
-        Line2D([0], [0], color=style.copath_colour, lw=style.copath_width,
+        Line2D([0], [0], color=style.copath_color, lw=style.copath_width,
                label="co-path: covariance from matching"),
     ]
     axes.legend(handles=handles, loc="lower center", fontsize=7, frameon=True,

@@ -106,7 +106,7 @@ def test_one_name_is_always_one_symbol():
     assert sp.simplify(first / second - 1) == 0
 
 
-def test_declared_assumptions_are_honoured():
+def test_declared_assumptions_are_honored():
     m = pm.Model()
     m.declare("V_A", positive=True)
     m.add_vars("g")
@@ -122,7 +122,7 @@ def test_redeclaring_a_symbol_differently_is_an_error():
         m.declare("V_A", negative=True)
 
 
-def test_prebuilt_sympy_symbols_are_canonicalised_to_the_registry():
+def test_prebuilt_sympy_symbols_are_canonicalized_to_the_registry():
     """A bare Symbol handed in must pick up the registry's assumptions.
 
     This is the case that genuinely matters: ``Symbol('b')`` and ``Symbol('b', positive=True)``

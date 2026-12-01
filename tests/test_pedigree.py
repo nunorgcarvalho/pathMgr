@@ -78,7 +78,7 @@ def test_relationships_are_derived_from_structure():
     assert pedigree.relationship(sib_a, sib_a) == "self"
 
 
-def test_half_siblings_are_recognised_as_a_third_case():
+def test_half_siblings_are_recognized_as_a_third_case():
     pedigree = am_pedigree(1, children_per_couple=2, half_sib_at=0)
     full = sorted(pedigree.children_of(pedigree.couples[0]))
     half = sorted(pedigree.children_of(pedigree.couples[1]))[0]

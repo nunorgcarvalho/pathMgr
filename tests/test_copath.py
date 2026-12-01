@@ -931,7 +931,7 @@ def test_a_person_passed_through_by_a_mating_chain_contributes_V_P():
     assert "(V_A0 + V_E)" in group.factor_string(), group.factor_string()
 
 
-def test_a_summed_slot_is_parenthesised():
+def test_a_summed_slot_is_parenthesized():
     """An unbracketed sum inside a '*'-joined product reads as something else entirely."""
     unrolled = mating_chain_pedigree()
     for group in pm.WrightTracer(unrolled.model).trace("g_i", "g_j").by_crossings():

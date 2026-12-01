@@ -78,7 +78,7 @@ class CodedCoefficient:
     value: sp.Expr
     #: ``"directed"`` or ``"bidirected"`` -- counted and coded separately, never merged
     kind: str
-    colour: str
+    color: str
     dash: tuple[float, ...]
     #: the edges now carrying this appearance instead of a label
     edges: tuple[tuple[str, str], ...]
@@ -121,7 +121,7 @@ class CoefficientCoding:
         decodes is the same failure with a worse consequence -- the reader cannot recover the model.
         """
         return tuple(
-            (entry.kind, entry.colour, entry.dash, sp.latex(entry.value)) for entry in self.coded
+            (entry.kind, entry.color, entry.dash, sp.latex(entry.value)) for entry in self.coded
         )
 
 
@@ -195,7 +195,7 @@ def code_coefficients(
         entry = CodedCoefficient(
             value=value,
             kind=kind,
-            colour=PALETTE[slot],
+            color=PALETTE[slot],
             dash=DASHES[slot],
             edges=tuple(edges),
         )

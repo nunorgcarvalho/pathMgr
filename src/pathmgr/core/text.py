@@ -242,9 +242,9 @@ def _statements(text: str) -> list[tuple[int, str]]:
 
 def _parse_units(rest: str, lineno: int, line: str) -> Units:
     low = rest.lower()
-    if low in ("unstandardized", "unstandardised"):
+    if low in ("unstandardized",):
         return Units.unstandardized()
-    for prefix in ("standardized", "standardised"):
+    for prefix in ("standardized",):
         if low.startswith(prefix):
             ref = rest[len(prefix):].strip()
             for lead in ("to", "in"):

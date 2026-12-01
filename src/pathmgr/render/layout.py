@@ -122,7 +122,7 @@ def layered_layout(model: Model, x_gap: float = 2.2, y_gap: float = 1.6) -> Layo
     for name in model.names:
         rows.setdefault(depth[name], []).append(name)
 
-    _order_rows_by_barycentre(model, rows)
+    _order_rows_by_barycenter(model, rows)
 
     widest = max((len(r) for r in rows.values()), default=1)
     positions: dict[str, tuple[float, float]] = {}
@@ -134,7 +134,7 @@ def layered_layout(model: Model, x_gap: float = 2.2, y_gap: float = 1.6) -> Layo
     return Layout(positions, x_gap=x_gap, y_gap=y_gap)
 
 
-def _order_rows_by_barycentre(model: Model, rows: dict[int, list[str]], sweeps: int = 4) -> None:
+def _order_rows_by_barycenter(model: Model, rows: dict[int, list[str]], sweeps: int = 4) -> None:
     """Reorder within each row toward the mean position of each node's neighbors, in place.
 
     The standard cheap fix for edge crossings in a layered drawing. A few alternating sweeps
@@ -146,8 +146,8 @@ def _order_rows_by_barycentre(model: Model, rows: dict[int, list[str]], sweeps: 
         return
     index = {name: i for layer in rows.values() for i, name in enumerate(layer)}
 
-    def barycentre(name: str, neighbours: tuple[str, ...]) -> float:
-        known = [index[n] for n in neighbours if n in index]
+    def barycenter(name: str, neighbors: tuple[str, ...]) -> float:
+        known = [index[n] for n in neighbors if n in index]
         return sum(known) / len(known) if known else float(index[name])
 
     layers = sorted(rows)
@@ -155,8 +155,8 @@ def _order_rows_by_barycentre(model: Model, rows: dict[int, list[str]], sweeps: 
         downward = sweep % 2 == 0
         sequence = layers[1:] if downward else layers[-2::-1]
         for layer in sequence:
-            neighbours_of = model.parents if downward else model.children
-            rows[layer].sort(key=lambda n: (barycentre(n, neighbours_of(n)), n))
+            neighbors_of = model.parents if downward else model.children
+            rows[layer].sort(key=lambda n: (barycenter(n, neighbors_of(n)), n))
             for i, name in enumerate(rows[layer]):
                 index[name] = i
     return None

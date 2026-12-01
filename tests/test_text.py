@@ -142,7 +142,7 @@ def test_negative_and_multi_term_coefficients():
     assert m.path_coeff("x3", "y") == -1
 
 
-def test_parenthesised_coefficient_with_internal_plus_is_one_term():
+def test_parenthesized_coefficient_with_internal_plus_is_one_term():
     m = pm.from_text("g_c ~ ((1 + rho_g)/2)*g_p + s_c")
     assert sp.simplify(m.path_coeff("g_p", "g_c") - (1 + m.sym("rho_g")) / 2) == 0
     assert m.path_coeff("s_c", "g_c") == 1
@@ -192,8 +192,8 @@ def test_observed_directive_declares_isolated_nodes():
 
 
 def test_units_accepts_british_spelling_and_quoted_reference():
-    assert pm.from_text("units: unstandardised\ny ~ x").units.is_standardized is False
-    m = pm.from_text('units: standardised to "base generation (gen 0)"\ny ~ x')
+    assert pm.from_text("units: unstandardized\ny ~ x").units.is_standardized is False
+    m = pm.from_text('units: standardized to "base generation (gen 0)"\ny ~ x')
     assert m.units.reference == "base generation (gen 0)"
 
 

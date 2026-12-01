@@ -38,7 +38,7 @@ from pathlib import Path
 
 from ..core.model import Model
 from .layout import Layout
-from .placement import LOOP_HALF_ANGLE, labelled_edges, place_labels, route_edges
+from .placement import LOOP_HALF_ANGLE, labeled_edges, place_labels, route_edges
 from .style import DiagramStyle
 
 __all__ = [
@@ -88,7 +88,7 @@ def highlight_sets(chain) -> tuple[set, set, set]:
     return directed, bidirected, copaths
 
 
-class _Colours:
+class _Colors:
     """Maps color specs to TikZ names, emitting \\definecolor for any ``#RRGGBB`` value.
 
     A raw hex spec cannot go straight into TikZ: ``#`` is a TeX macro-parameter character and
@@ -115,7 +115,7 @@ class _Colours:
 
 def _preamble(
     style: DiagramStyle,
-    colours: "_Colours",
+    colors: "_Colors",
     leaders: bool = False,
     absolute_labels: bool = False,
 ) -> list[str]:
@@ -124,10 +124,10 @@ def _preamble(
         f"  every node/.style={{font=\\{style.font_size}}},",
         # sized by their CONTENTS: `inner sep` is the padding, the minimums only a floor for a
         # one-character label. A uniform `minimum width/height` is what makes a diagram crowded.
-        f"  pmObserved/.style={{draw={style.node_colour}, fill={style.node_fill}, "
+        f"  pmObserved/.style={{draw={style.node_color}, fill={style.node_fill}, "
         f"{style.observed_shape}, inner sep={style.rectangle_inset}cm, "
         f"minimum width={style.node_min_width}cm, minimum height={style.node_min_height}cm}},",
-        f"  pmLatent/.style={{draw={style.node_colour}, fill={style.node_fill}, "
+        f"  pmLatent/.style={{draw={style.node_color}, fill={style.node_fill}, "
         f"{style.latent_shape}, inner xsep={style.ellipse_xsep}cm, "
         f"inner ysep={style.ellipse_ysep}cm, "
         f"minimum width={style.node_min_width}cm, minimum height={style.node_min_height}cm}},",
@@ -146,7 +146,7 @@ def _preamble(
         *(
             [
                 f"  pmLeader/.style={{line width={style.leader_width}pt, "
-                f"draw={colours.name(style.leader_colour)}}},"
+                f"draw={colors.name(style.leader_color)}}},"
             ]
             if leaders
             else []
@@ -174,14 +174,14 @@ def coefficient_legend_tikz(
     coding = style.coefficient_coding(model, highlighting=highlighting)
     if not coding:
         return ""
-    colours = _Colours()
+    colors = _Colors()
     rows: list[str] = []
-    for index, (kind, colour, dash, latex) in enumerate(coding.legend_entries()):
+    for index, (kind, color, dash, latex) in enumerate(coding.legend_entries()):
         y = -0.55 * index
         tip = style.arrow_tip_directed if kind == "directed" else style.arrow_tip_bidirected
         rows.append(
             f"  \\draw[{tip}, line width={style.directed_width}pt, "
-            f"draw={colours.name(colour)}, {_dash_option(dash)}] "
+            f"draw={colors.name(color)}, {_dash_option(dash)}] "
             f"(0,{y:.2f}) -- (1.1,{y:.2f});"
         )
         rows.append(
@@ -189,7 +189,7 @@ def coefficient_legend_tikz(
             f"{{$\\mathrm{{{'path' if kind == 'directed' else 'cov'}}}\\;{latex}$}};"
         )
     return "\n".join(
-        [*colours.declarations(), "\\begin{tikzpicture}", *rows, "\\end{tikzpicture}"]
+        [*colors.declarations(), "\\begin{tikzpicture}", *rows, "\\end{tikzpicture}"]
     )
 
 
@@ -223,10 +223,10 @@ def to_tikz(
         hot_directed, hot_bidirected, hot_copaths = set(), set(), set()
     highlighting = highlight is not None
 
-    colours = _Colours()
+    colors = _Colors()
     lines: list[str] = []
     coding = style.coefficient_coding(model, highlighting=highlighting)
-    placements = place_labels(model, layout, style, labelled_edges(model, style, coding))
+    placements = place_labels(model, layout, style, labeled_edges(model, style, coding))
     leaders = sorted(
         (key, placement)
         for key, placement in placements.items()
@@ -237,7 +237,7 @@ def to_tikz(
         for key, placement in placements.items()
     )
     body = _preamble(
-        style, colours, leaders=bool(leaders), absolute_labels=moved_loops
+        style, colors, leaders=bool(leaders), absolute_labels=moved_loops
     )
     emitted_labels: set[str] = set()
     # bend only the edges whose straight path would run through a third node; everything else is
@@ -258,11 +258,11 @@ def to_tikz(
         hot = (edge.src, edge.dst) in hot_directed
         coded = coding.for_edge("directed", (edge.src, edge.dst))
         options = _edge_options(
-            "pmDirected", style.directed_colour, style, hot, highlighting, colours, coded
+            "pmDirected", style.directed_color, style, hot, highlighting, colors, coded
         )
         label = "" if coded is not None else style.edge_label((edge.src, edge.dst), edge.coeff)
         node = _label_node(
-            label, style, hot, highlighting, colours,
+            label, style, hot, highlighting, colors,
             placements.get((edge.src, edge.dst)), _direction(layout, edge.src, edge.dst),
             name=_leader_name(leaders, (edge.src, edge.dst), emitted_labels),
         )
@@ -280,14 +280,14 @@ def to_tikz(
             continue
         coded = coding.for_edge("bidirected", (edge.a, edge.b))
         options = _edge_options(
-            "pmBidirected", style.bidirected_colour, style, hot, highlighting, colours, coded
+            "pmBidirected", style.bidirected_color, style, hot, highlighting, colors, coded
         )
         label = "" if coded is not None else style.edge_label((edge.a, edge.b), edge.value)
         loop = placements.get((edge.a, edge.a)) if edge.is_variance else None
         key = (edge.a, edge.a) if edge.is_variance else (edge.a, edge.b)
         moved_loop = edge.is_variance and loop is not None
         node = "" if moved_loop else _label_node(
-            label, style, hot, highlighting, colours,
+            label, style, hot, highlighting, colors,
             loop if edge.is_variance else placements.get((edge.a, edge.b)),
             None if edge.is_variance else _direction(layout, edge.a, edge.b),
             name=_leader_name(leaders, key, emitted_labels),
@@ -306,7 +306,7 @@ def to_tikz(
                     "  \\node["
                     + ", ".join(
                         _absolute_label_options(
-                            style, hot, highlighting, colours,
+                            style, hot, highlighting, colors,
                             _leader_name(leaders, key, emitted_labels),
                         )
                     )
@@ -329,11 +329,11 @@ def to_tikz(
         seen_pairs[pair] = seen + 1
         hot = pair in hot_copaths
         options = _edge_options(
-            "pmCopath", style.copath_colour, style, hot, highlighting, colours
+            "pmCopath", style.copath_color, style, hot, highlighting, colors
         )
         label = style.copath_label(copath)
         node = _label_node(
-            label, style, hot, highlighting, colours,
+            label, style, hot, highlighting, colors,
             placements.get((copath.a, copath.b)), _direction(layout, copath.a, copath.b),
             name=_leader_name(leaders, (copath.a, copath.b), emitted_labels),
         )
@@ -378,7 +378,7 @@ def to_tikz(
             )
 
     body.append("\\end{tikzpicture}")
-    lines.extend(colours.declarations())
+    lines.extend(colors.declarations())
     lines.extend(body)
     out = "\n".join(lines) + "\n"
     if coefficient_legend:
@@ -415,11 +415,11 @@ def _dash_option(dash: tuple[float, ...]) -> str:
 
 def _edge_options(
     base: str,
-    colour: str,
+    color: str,
     style: DiagramStyle,
     hot: bool,
     highlighting: bool,
-    colours: "_Colours",
+    colors: "_Colors",
     coded=None,
 ) -> str:
     """Draw options for one edge, including any coefficient coding.
@@ -432,14 +432,14 @@ def _edge_options(
     dash = f", {_dash_option(coded.dash)}" if coded is not None else ""
     if hot:
         return (
-            f"{base}, draw={colours.name(style.highlight_colour)}, "
+            f"{base}, draw={colors.name(style.highlight_color)}, "
             f"line width={_hot_width(base, style):.2f}pt{dash}"
         )
     if highlighting and style.fade_unhighlighted:
-        return f"{base}, draw={colours.name(style.faded_colour)}{dash}"
+        return f"{base}, draw={colors.name(style.faded_color)}{dash}"
     if coded is not None:
-        return f"{base}, draw={colours.name(coded.colour)}{dash}"
-    return f"{base}, draw={colours.name(colour)}"
+        return f"{base}, draw={colors.name(coded.color)}{dash}"
+    return f"{base}, draw={colors.name(color)}"
 
 
 def _hot_width(base: str, style: DiagramStyle) -> float:
@@ -490,7 +490,7 @@ def _absolute_label_options(
     style: DiagramStyle,
     hot: bool,
     highlighting: bool,
-    colours: "_Colours",
+    colors: "_Colors",
     name: str | None,
 ) -> list[str]:
     """Options for a label placed at a coordinate rather than along a path."""
@@ -498,9 +498,9 @@ def _absolute_label_options(
     if name is not None:
         options.append(f"name={name}")
     if hot:
-        options.append(f"text={colours.name(style.highlight_colour)}")
+        options.append(f"text={colors.name(style.highlight_color)}")
     elif highlighting and style.fade_unhighlighted:
-        options.append(f"text={colours.name(style.faded_colour)}")
+        options.append(f"text={colors.name(style.faded_color)}")
     return options
 
 
@@ -509,7 +509,7 @@ def _label_node(
     style: DiagramStyle,
     hot: bool,
     highlighting: bool,
-    colours: "_Colours",
+    colors: "_Colors",
     placement=None,
     direction: tuple[float, float] | None = None,
     name: str | None = None,
@@ -526,9 +526,9 @@ def _label_node(
         # naming the node lets TikZ draw the leader to it and clip at its border for us
         options.append(f"name={name}")
     if hot:
-        options.append(f"text={colours.name(style.highlight_colour)}")
+        options.append(f"text={colors.name(style.highlight_color)}")
     elif highlighting and style.fade_unhighlighted:
-        options.append(f"text={colours.name(style.faded_colour)}")
+        options.append(f"text={colors.name(style.faded_color)}")
     if placement is not None:
         if abs(placement.position - 0.5) > 1e-9:
             options.append(f"pos={placement.position:.3f}")

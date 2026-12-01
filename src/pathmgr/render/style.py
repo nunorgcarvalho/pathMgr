@@ -188,14 +188,14 @@ class DiagramStyle:
     bidirected_bend: float = 30.0
 
     # -- colors (also used by the raster back end) ------------------------------------
-    node_colour: str = "black"
+    node_color: str = "black"
     node_fill: str = "white"
-    directed_colour: str = "black"
-    bidirected_colour: str = "black"
+    directed_color: str = "black"
+    bidirected_color: str = "black"
     #: the colorful half of the co-path distinction
-    copath_colour: str = "#B03A2E"
-    highlight_colour: str = "#1F77B4"
-    faded_colour: str = "#BBBBBB"
+    copath_color: str = "#B03A2E"
+    highlight_color: str = "#1F77B4"
+    faded_color: str = "#BBBBBB"
 
     # -- labels -----------------------------------------------------------------------
     #: draw a label for a coefficient of exactly 1
@@ -264,7 +264,7 @@ class DiagramStyle:
     leader_width: float = 0.45
     #: gray rather than black so the leader reads as annotation and not as an edge, but dark enough
     #: to survive printing
-    leader_colour: str = "#555555"
+    leader_color: str = "#555555"
 
     # -- coefficient coding -------------------------------------------------------------
     #: lift a coefficient that appears on many edges off those edges and into the legend, coding it
@@ -293,7 +293,7 @@ class DiagramStyle:
     # -- highlighting -----------------------------------------------------------------
     #: multiply edge width by this for a highlighted edge
     highlight_scale: float = 2.6
-    #: draw non-highlighted edges in ``faded_colour`` when a chain is highlighted
+    #: draw non-highlighted edges in ``faded_color`` when a chain is highlighted
     fade_unhighlighted: bool = True
 
     # -- helpers ----------------------------------------------------------------------

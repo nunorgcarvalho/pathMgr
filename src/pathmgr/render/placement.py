@@ -35,7 +35,7 @@ __all__ = [
     "edge_node_crossings",
     "edge_paths",
     "label_rect",
-    "labelled_edges",
+    "labeled_edges",
     "loop_label_point",
     "loop_path",
     "place_labels",
@@ -310,7 +310,7 @@ def label_rect(
     )
 
 
-def labelled_edges(
+def labeled_edges(
     model: Model, style: DiagramStyle, coding=None
 ) -> list[tuple[tuple[str, str], str, float, str]]:
     """The edges that carry a label, in a fixed draw order, as ``(key, text, bow, kind)``.
@@ -463,7 +463,7 @@ class EdgePath:
 
 
 def loop_path(
-    centre: tuple[float, float],
+    center: tuple[float, float],
     rect: Rect,
     direction: float = DEFAULT_LOOP_DIRECTION,
     looseness: float = DEFAULT_LOOP_LOOSENESS,
@@ -479,8 +479,8 @@ def loop_path(
     out_angle = math.radians(direction - LOOP_HALF_ANGLE)
     in_angle = math.radians(direction + LOOP_HALF_ANGLE)
     radius_x, radius_y = rect.width / 2.0, rect.height / 2.0
-    start = (centre[0] + radius_x * math.cos(out_angle), centre[1] + radius_y * math.sin(out_angle))
-    end = (centre[0] + radius_x * math.cos(in_angle), centre[1] + radius_y * math.sin(in_angle))
+    start = (center[0] + radius_x * math.cos(out_angle), center[1] + radius_y * math.sin(out_angle))
+    end = (center[0] + radius_x * math.cos(in_angle), center[1] + radius_y * math.sin(in_angle))
     reach = max(radius_x, radius_y) * looseness / 6.0 * 1.15
     theta = math.radians(direction)
     control = (
@@ -501,7 +501,7 @@ def loop_path(
 
 
 def loop_label_point(
-    centre: tuple[float, float],
+    center: tuple[float, float],
     rect: Rect,
     direction: float = DEFAULT_LOOP_DIRECTION,
     looseness: float = DEFAULT_LOOP_LOOSENESS,
@@ -513,11 +513,11 @@ def loop_label_point(
     in a crowded figure, and it happens because the loop's own arc was never treated as an obstacle
     for the loop's own label.
     """
-    path = loop_path(centre, rect, direction, looseness)
+    path = loop_path(center, rect, direction, looseness)
     apex = max(
         path,
-        key=lambda p: (p[0] - centre[0]) * math.cos(math.radians(direction))
-        + (p[1] - centre[1]) * math.sin(math.radians(direction)),
+        key=lambda p: (p[0] - center[0]) * math.cos(math.radians(direction))
+        + (p[1] - center[1]) * math.sin(math.radians(direction)),
     )
     theta = math.radians(direction)
     return (apex[0] + clearance * math.cos(theta), apex[1] + clearance * math.sin(theta))
@@ -584,11 +584,11 @@ def place_labels(
     model: Model,
     layout: Layout,
     style: DiagramStyle,
-    labelled_edges: list[tuple[tuple[str, str], str, float, str]],
+    labeled_edges: list[tuple[tuple[str, str], str, float, str]],
 ) -> dict[tuple[str, str], LabelPlacement]:
     """Choose a placement for each labeled edge, deterministically.
 
-    ``labelled_edges`` is ``(key, text, bow, kind)`` in the order the back end will draw them; that
+    ``labeled_edges`` is ``(key, text, bow, kind)`` in the order the back end will draw them; that
     order fixes the result, so both back ends must pass the same one.
 
     What a candidate is scored against, and why each term is there:
@@ -615,7 +615,7 @@ def place_labels(
     rects = {name: node_rect(name, model, layout, style) for name in model.names if name in layout}
     active = [
         (key, text, bow, kind)
-        for key, text, bow, kind in labelled_edges
+        for key, text, bow, kind in labeled_edges
         if key[0] in layout and key[1] in layout
     ]
 

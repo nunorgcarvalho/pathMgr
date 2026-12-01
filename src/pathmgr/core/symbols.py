@@ -103,9 +103,9 @@ class SymbolRegistry:
             expr = sp.sympify(value, rational=True)
         # Register any symbol the parse invented, and canonicalize symbols that arrived
         # inside a pre-built sympy expression to this registry's versions where names match.
-        return self._canonicalise(expr)
+        return self._canonicalize(expr)
 
-    def _canonicalise(self, expr: sp.Expr) -> sp.Expr:
+    def _canonicalize(self, expr: sp.Expr) -> sp.Expr:
         """Give every free symbol this registry's assumptions for that name.
 
         A newly seen name is registered with :attr:`DEFAULT_ASSUMPTIONS`, whatever assumptions

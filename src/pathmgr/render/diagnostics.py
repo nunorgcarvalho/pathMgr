@@ -33,7 +33,7 @@ from .placement import (
     Rect,
     edge_paths,
     label_rect,
-    labelled_edges,
+    labeled_edges,
     node_rect,
     place_labels,
 )
@@ -129,7 +129,7 @@ def collision_report(
     # the coding removes labels, so the metric must be built with it -- otherwise it scores labels
     # that are not drawn and reports collisions the reader will never see
     coding = style.coefficient_coding(model)
-    edges = labelled_edges(model, style, coding)
+    edges = labeled_edges(model, style, coding)
     placements = place_labels(model, layout, style, edges)
     loop_choices = {
         key[0]: (p.loop_direction, p.loop_looseness)
@@ -268,7 +268,7 @@ def extent(model: Model, layout: Layout, style: DiagramStyle | None = None) -> E
     style = style or DiagramStyle()
     layout = layout.completed(model)
     coding = style.coefficient_coding(model)
-    edges = labelled_edges(model, style, coding)
+    edges = labeled_edges(model, style, coding)
     placements = place_labels(model, layout, style, edges)
     texts = {key: text for key, text, _bow, _kind in edges}
 
@@ -530,7 +530,7 @@ def diagnose(
     style = style or DiagramStyle()
     layout = (layout or Layout()).completed(model)
     coding = style.coefficient_coding(model)
-    edges = labelled_edges(model, style, coding)
+    edges = labeled_edges(model, style, coding)
     placements = place_labels(model, layout, style, edges)
     texts = {key: text for key, text, _bow, _kind in edges}
     size = extent(model, layout, style)

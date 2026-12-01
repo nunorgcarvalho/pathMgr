@@ -100,7 +100,7 @@ def test_the_three_edge_types_are_visually_distinct():
 
     # color: the co-path is drawn in its own, declared as a real color not a raw hex
     assert "\\definecolor" in tex
-    assert style.copath_colour.lstrip("#").upper() in tex
+    assert style.copath_color.lstrip("#").upper() in tex
 
     # curvature: bidirected bends, the co-path is straight
     assert "to[bend left=30]" in tex
@@ -175,7 +175,7 @@ def test_unit_coefficients_can_be_shown():
 # ======================================================================================
 # layout
 # ======================================================================================
-def test_explicit_coordinates_are_honoured_exactly():
+def test_explicit_coordinates_are_honored_exactly():
     model = three_edge_model()
     layout = Layout({"g_m": (3.0, 4.0)})
     tex = to_tikz(model, layout=layout)
@@ -258,8 +258,8 @@ def test_highlighting_emphasises_the_chain_and_fades_the_rest():
     style = DiagramStyle()
     tex = to_tikz(model, highlight=chain, style=style)
 
-    highlight_hex = style.highlight_colour.lstrip("#").upper()
-    faded_hex = style.faded_colour.lstrip("#").upper()
+    highlight_hex = style.highlight_color.lstrip("#").upper()
+    faded_hex = style.faded_color.lstrip("#").upper()
     assert highlight_hex in tex  # the chain's edges
     assert faded_hex in tex  # everything else
     # the co-path the chain crosses is drawn emphasized, at the boosted width
@@ -407,7 +407,7 @@ def test_raster_arc_midpoint_lands_on_the_curve():
 
 
 @pytest.mark.skipif(not HAS_MATPLOTLIB, reason="matplotlib not available")
-def test_every_battery_model_rasterises(tmp_path):
+def test_every_battery_model_rasterizes(tmp_path):
     for name, model in sorted(all_models().items()):
         if len(model.names) > 24:  # keep the suite quick; big pedigrees are covered by TikZ
             continue
@@ -454,7 +454,7 @@ def test_a_style_flag_never_suppresses_a_highlighted_edge():
     with_highlight = to_tikz(motif.model, style=tidy, highlight=chain)
     loops = [line for line in with_highlight.splitlines() if "loop above" in line]
     assert len(loops) == 2, "the chain's own two z <-> z variances must be drawn"
-    highlight_hex = tidy.highlight_colour.lstrip("#").upper()
+    highlight_hex = tidy.highlight_color.lstrip("#").upper()
     assert all(highlight_hex in line for line in loops), "and emphasized"
     # the 1/2 they contribute is visible
     assert all("\\frac{1}{2}" in line for line in loops)
@@ -543,7 +543,7 @@ def test_simple_diagrams_keep_the_plain_midpoint_label():
 
 def test_label_placement_moves_a_label_that_would_collide():
     """A label sitting on a node must be nudged off it."""
-    from pathmgr.render.placement import labelled_edges, place_labels
+    from pathmgr.render.placement import labeled_edges, place_labels
 
     model = pm.Model()
     model.add_vars("a", "b", "middle")
@@ -552,27 +552,27 @@ def test_label_placement_moves_a_label_that_would_collide():
     # `middle` sits exactly where the a->b label would go
     layout = Layout({"a": (0, 0), "b": (4, 0), "middle": (2, 0)})
     style = DiagramStyle()
-    placed = place_labels(model, layout, style, labelled_edges(model, style))
+    placed = place_labels(model, layout, style, labeled_edges(model, style))
     placement = placed[("a", "b")]
     assert (placement.position, placement.offset) != (0.5, 0.0), "should have moved off the node"
 
     # and with avoidance off it stays at the midpoint
     plain = DiagramStyle(avoid_label_collisions=False)
-    stubborn = place_labels(model, layout, plain, labelled_edges(model, plain))[("a", "b")]
+    stubborn = place_labels(model, layout, plain, labeled_edges(model, plain))[("a", "b")]
     assert (stubborn.position, stubborn.offset) == (0.5, 0.0)
 
 
 def test_both_back_ends_place_labels_identically():
     """They share the placement pass, so a figure looks the same whichever draws it."""
-    from pathmgr.render.placement import labelled_edges, place_labels
+    from pathmgr.render.placement import labeled_edges, place_labels
 
     from battery import half_sibling_pedigree
 
     model = half_sibling_pedigree()
     layout = Layout().completed(model)
     style = DiagramStyle()
-    once = place_labels(model, layout, style, labelled_edges(model, style))
-    twice = place_labels(model, layout, style, labelled_edges(model, style))
+    once = place_labels(model, layout, style, labeled_edges(model, style))
+    twice = place_labels(model, layout, style, labeled_edges(model, style))
     assert {k: (v.position, v.offset) for k, v in once.items()} == {
         k: (v.position, v.offset) for k, v in twice.items()
     }
@@ -1151,7 +1151,7 @@ def _crowded_layout():
 
 def test_variance_self_loops_take_part_in_placement():
     """They used to be excluded, so their label was positioned by a rule that checked nothing."""
-    from pathmgr.render.placement import labelled_edges as build
+    from pathmgr.render.placement import labeled_edges as build
 
     model, style = _crowded_model(), DiagramStyle()
     kinds = {kind for _key, _text, _bow, kind in build(model, style)}
@@ -1164,7 +1164,7 @@ def test_a_self_loop_label_does_not_sit_on_its_own_arc():
         DEFAULT_LOOP_DIRECTION,
         DEFAULT_LOOP_LOOSENESS,
         label_rect,
-        labelled_edges as build,
+        labeled_edges as build,
         loop_path,
         node_rect,
         place_labels,
@@ -1209,7 +1209,7 @@ def test_a_label_may_sit_on_its_own_edge_but_not_a_foreign_one():
 
 def test_placement_is_deterministic_and_stable_across_repeats():
     """A nondeterministic figure makes a writeup diff unreadable. Not negotiable."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, style = _crowded_model(), DiagramStyle()
     layout = _crowded_layout().completed(model)
@@ -1328,7 +1328,7 @@ def _oversized_layout(scale: float = 0.45):
 
 def test_a_leader_line_appears_only_when_the_label_cannot_be_placed():
     """Leaders on an uncrowded diagram are noise, so the trigger is unresolvability, not distance."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     style = DiagramStyle()
     # the same model with room to breathe: no leader, because none is needed
@@ -1361,7 +1361,7 @@ def test_a_leader_anchors_on_the_edge_it_annotates():
         DEFAULT_LOOP_DIRECTION,
         DEFAULT_LOOP_LOOSENESS,
         EdgePath,
-        labelled_edges as build,
+        labeled_edges as build,
         loop_path,
         node_rect,
         place_labels,
@@ -1488,11 +1488,11 @@ def test_directed_and_bidirected_are_coded_separately():
     coding = _coding_style().coefficient_coding(model)
     kinds = {entry.kind for entry in coding.coded}
     assert kinds == {"directed", "bidirected"}, kinds
-    appearances = {(e.colour, e.dash) for e in coding.coded}
+    appearances = {(e.color, e.dash) for e in coding.coded}
     assert len(appearances) == 2, "the two kinds must not share an appearance"
 
 
-def test_every_coded_appearance_survives_greyscale():
+def test_every_coded_appearance_survives_grayscale():
     """Color alone would be strictly worse than today: the label is gone and the hue is not.
 
     The dash is the channel that survives printing, photocopying and a colorblind reader, so
@@ -1509,12 +1509,12 @@ def test_every_coded_appearance_survives_greyscale():
     assert len(set(dashes)) == len(dashes), f"two codes share a dash pattern: {dashes}"
 
 
-def test_the_palette_avoids_the_colours_that_already_mean_something():
+def test_the_palette_avoids_the_colors_that_already_mean_something():
     from pathmgr.render.coding import PALETTE
 
     style = DiagramStyle()
-    reserved = {style.copath_colour.upper(), style.highlight_colour.upper(),
-                style.faded_colour.upper()}
+    reserved = {style.copath_color.upper(), style.highlight_color.upper(),
+                style.faded_color.upper()}
     assert not reserved & {c.upper() for c in PALETTE}
 
 
@@ -1526,7 +1526,7 @@ def test_assignment_is_stable_when_the_model_grows():
     """
     base = _repeated_coefficient_model(n=6)
     before = {
-        (e.kind, str(e.value)): (e.colour, e.dash)
+        (e.kind, str(e.value)): (e.color, e.dash)
         for e in _coding_style().coefficient_coding(base).coded
     }
     grown = _repeated_coefficient_model(n=6)
@@ -1534,7 +1534,7 @@ def test_assignment_is_stable_when_the_model_grows():
         grown.add_var(f"q{i}")
         grown.add_path("x0", f"q{i}", sp.Rational(1, 9))
     after = {
-        (e.kind, str(e.value)): (e.colour, e.dash)
+        (e.kind, str(e.value)): (e.color, e.dash)
         for e in _coding_style().coefficient_coding(grown).coded
     }
     for key, appearance in before.items():
@@ -1589,7 +1589,7 @@ def test_the_legend_is_derived_from_what_was_actually_elided():
     # one row per coded coefficient, and every coded value appears
     for entry in coding.coded:
         assert sp.latex(entry.value) in legend, entry
-        assert entry.colour.lstrip("#").upper() in legend
+        assert entry.color.lstrip("#").upper() in legend
     assert legend.count("\\draw[") == len(coding.coded)
 
 
@@ -1662,7 +1662,7 @@ def test_a_moved_loop_carries_no_in_path_label():
 def test_the_emitted_loop_label_is_where_placement_put_it():
     """Not "placement computed a good point" -- that was already true and the figure still broke.
     This checks the number that actually reaches the file."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _moved_loop_model(), _moved_loop_layout()
     style = DiagramStyle()
@@ -1684,7 +1684,7 @@ def test_the_emitted_loop_label_clears_the_emitted_loop_arc():
         LOOP_HALF_ANGLE,
         EdgePath,
         label_rect,
-        labelled_edges as build,
+        labeled_edges as build,
         loop_path,
         node_rect,
     )
@@ -1714,7 +1714,7 @@ def test_the_emitted_loop_label_clears_the_emitted_loop_arc():
 
 def test_the_raster_back_end_puts_the_loop_label_in_the_same_place():
     """The two back ends draw loops independently, so the same defect could exist in either."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _moved_loop_model(), _moved_loop_layout()
     style = DiagramStyle()
@@ -1760,7 +1760,7 @@ def _override_layout():
 
 
 def test_a_positional_override_bypasses_the_search():
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _override_model(), _override_layout().completed(_override_model())
     style = DiagramStyle(label_placement_overrides={("a", "b"): (0.25, 0.5)})
@@ -1770,7 +1770,7 @@ def test_a_positional_override_bypasses_the_search():
 
 def test_a_positional_override_is_keyed_either_way_round():
     """Matching the convention label_overrides already uses: direction should not be a puzzle."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _override_model(), _override_layout().completed(_override_model())
     style = DiagramStyle(label_placement_overrides={("b", "a"): (0.3, 0.4)})
@@ -1780,7 +1780,7 @@ def test_a_positional_override_is_keyed_either_way_round():
 
 def test_an_overridden_label_is_still_an_obstacle_for_the_others():
     """Otherwise placing one label by hand quietly breaks its neighbors."""
-    from pathmgr.render.placement import label_rect, labelled_edges as build, place_labels
+    from pathmgr.render.placement import label_rect, labeled_edges as build, place_labels
 
     model = pm.from_text(
         "positive: V\nb ~ 2*a\nc ~ 3*a\na ~~ V*a\nb ~~ V*b\nc ~~ V*c"
@@ -1795,7 +1795,7 @@ def test_an_overridden_label_is_still_an_obstacle_for_the_others():
 
 
 def test_a_loop_placement_can_be_overridden():
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _override_model(), _override_layout().completed(_override_model())
     style = DiagramStyle(loop_overrides={"a": (180.0, 8.0)})
@@ -1806,7 +1806,7 @@ def test_a_loop_placement_can_be_overridden():
 
 def test_a_suppressed_label_is_not_placed_or_drawn():
     """Distinct from an empty override: it leaves placement entirely rather than reserving a box."""
-    from pathmgr.render.placement import labelled_edges as build, place_labels
+    from pathmgr.render.placement import labeled_edges as build, place_labels
 
     model, layout = _override_model(), _override_layout().completed(_override_model())
     style = DiagramStyle(suppressed_labels=frozenset({("a", "b")}))
