@@ -19,8 +19,10 @@ model as ``parent_offspring`` with the other parent as ``i``, and the three half
 are one structure with the shared parent a mother or a father. They are built as separate names
 because the registry has them, and a test pins that they agree.
 
-Two relations psgs registers are not here, with the reason in :data:`UNSUPPORTED_RELATIONS`: the
-sampled ones (``unrelated`` and ``random``) are not pairs on a pedigree at all. A
+Three relations psgs registers are not here, with the reason in :data:`UNSUPPORTED_RELATIONS`: the
+sampled ones (``unrelated`` and ``random``) are not pairs on a pedigree at all, and ``all_pairs``
+is an enumeration of every pair of distinct members of a cohort, which names no one relationship
+for a path model to express. A
 ``PathSignature`` used as a relation has no name, so it cannot be named in a spec.
 
 Individuals marrying in (the partner of a person in a later generation) are founders of that
@@ -219,6 +221,8 @@ UNSUPPORTED_RELATIONS: dict[str, str] = {
     "unrelated": "a sampled relation (random pairs of one generation with no pedigree kinship), "
                  "not a pair on a pedigree",
     "random": "a sampled relation (random distinct pairs), not a pair on a pedigree",
+    "all_pairs": "every pair of distinct members of a cohort, which mixes all relationships; "
+                 "a path model expresses one relationship at a time",
 }
 
 #: Names that build, in registry order.
