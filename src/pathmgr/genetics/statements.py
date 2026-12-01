@@ -324,7 +324,10 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
 def _outside_basis(pm: PathModel, diff) -> list[str]:
     if diff is None or not pm.basis:
         return []
-    return sorted(s.name for s in diff.free_symbols if s.name not in pm.basis)
+    allowed = set(pm.basis)
+    if "V_A" in allowed:  # the design's own example basis names V_A for the base variance V_A0
+        allowed.add("V_A0")
+    return sorted(s.name for s in diff.free_symbols if s.name not in allowed)
 
 
 # -- elements: the claim's for-letters ---------------------------------------------------

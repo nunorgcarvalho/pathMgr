@@ -159,7 +159,7 @@ def test_approximation_within_tolerance_holds_and_reports_the_neglected_term():
     r = only(check_plan(make_plan(approx_claim(rhs, tolerance={"abs": 0.06}), parameters=PARAMS)))
     assert r["verdict"] == "holds" and "neglected_term" in r["flags"]
     assert r["deviation"] == pytest.approx(0.05) and r["tolerance"] == {"abs": 0.06}
-    assert any("neglected term" in m for m in r["messages"])
+    assert any("neglected term" in m for m in r.get("messages", []))
     assert r["table"][0]["neglected_term"] != "0"
 
 
@@ -176,7 +176,7 @@ def test_relative_tolerance_and_plan_default():
     r = only(check_plan(make_plan(approx_claim(rhs), tolerance={"approx": {"abs": 0.1}}, parameters=PARAMS)))
     assert r["verdict"] == "holds" and r["tolerance"] == {"abs": 0.1}
     r = only(check_plan(make_plan(approx_claim(rhs), parameters=PARAMS)))  # default 0.005
-    assert r["verdict"] == "violated" and any("default" in m for m in r["messages"])
+    assert r["verdict"] == "violated" and any("default" in m for m in r.get("messages", []))
 
 
 def test_exact_identity_under_approx_has_no_neglected_term():
@@ -270,3 +270,9 @@ def test_plan_written_by_psgs_is_checked_end_to_end(tmp_path):
     by = {r.subject["id"]: r for r in check_file(str(path), str(out))}
     assert by["eq:sib-cov"].verdict == "holds" and by["eq:sib-wrong"].verdict == "violated"
     assert [r.verdict for r in read_results(out)] == ["holds", "violated"]
+
+
+def test_basis_alias_gives_no_spurious_message():
+    r = only(check_plan(make_plan(claim("w", R63_LHS, op("mul", num(2), R63_RHS)))))
+    assert r["verdict"] == "violated"
+    assert not any("outside the scenario's basis" in m for m in r.get("messages", []))
