@@ -25,7 +25,7 @@ combinatorially. Queries stay effectively free, since Sigma is cached per `model
 every result in the validation table, including both cross-variant rows, is already visible at
 M = 2, and the symbolic expressions stay small enough to read. Large M makes the same expressions
 longer without making them say anything new -- and the `1/M` share result is exactly the argument
-that the aggregate behaviour belongs in the `g`-level model instead.
+that the aggregate behavior belongs in the `g`-level model instead.
 
 Use M = 3 when you want a cross-variant sum with more than one term in it (the coordinator's
 oracle uses M = 3); go higher only to confirm an M-dependence, as

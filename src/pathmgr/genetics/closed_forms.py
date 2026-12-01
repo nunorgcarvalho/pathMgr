@@ -233,7 +233,7 @@ class PathProperties:
     Deliberately not derived from a :class:`~pathmgr.genetics.pedigree.Pedigree`. Finding the path
     between two individuals needs the ``Dominant-path`` approximation -- there is never a unique
     path once the pedigree is read far enough back, and the formulas apply to the largest one --
-    so which path to use is a modelling choice, stated here rather than guessed. The structural
+    so which path to use is a modeling choice, stated here rather than guessed. The structural
     parts that *are* unambiguous (a mating chain's ``N_mu``, a lineal chain's ``N_lin``) are
     checked against the pedigree in the tests, so a mis-stated record cannot pass quietly.
     """

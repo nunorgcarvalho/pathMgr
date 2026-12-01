@@ -15,7 +15,7 @@ establishes about the API, both of which drove design choices:
 
 1. The lineal result only appears **after** substituting the fixed-point relation
    ``rho_g = rho_y h2_eq``. Before substitution the model gives
-   ``V_A_eq(1 + rho_g)/2 + rho_g V_E/2`` -- correct but unrecognisable. That relation is not
+   ``V_A_eq(1 + rho_g)/2 + rho_g V_E/2`` -- correct but unrecognizable. That relation is not
    an edge, which is why :meth:`Model.assume` exists.
 2. The lineal/collateral asymmetry is carried entirely by ``Cov[e_m, g_p] = rho_g V_E`` --
    a bidirected edge between one individual's *environment* and another's *genes*. So

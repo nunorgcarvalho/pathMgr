@@ -122,7 +122,7 @@ def write_report(rows: list[dict]) -> Path:
         )
     lines += [
         "- Queries stay free at every depth, because Sigma is built once and cached.",
-        "- If a future task needs materially more depth, the optimisation to reach for is a",
+        "- If a future task needs materially more depth, the optimization to reach for is a",
         "  **targeted single-entry computation**: `cov(x, y)` currently forces the whole",
         "  n-by-n Sigma, but the two recursions only need the ancestors of `x` and `y`. That",
         "  is not implemented -- the full matrix is the primary object by design -- and the",
@@ -136,7 +136,7 @@ def write_report(rows: list[dict]) -> Path:
         "  defaults to `'expanded'` and `simplify` is never called automatically.",
         "- Total ops in `Sigma` grows roughly with the square of the node count, because there",
         "  are `n^2` entries and each stays small. The worst single entry is what to watch: if",
-        "  it starts growing with depth rather than plateauing, expansion has stopped cancelling",
+        "  it starts growing with depth rather than plateauing, expansion has stopped canceling",
         "  and that is the onset of real symbolic blowup.",
         "",
         "## Guidance for unrolling generations",

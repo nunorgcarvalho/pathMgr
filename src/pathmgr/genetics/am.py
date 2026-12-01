@@ -59,7 +59,7 @@ def reduce_radicals(expression: sp.Expr) -> sp.Expr:
     symbols declared positive -- it does not factor the radicand on its own. Since the equilibrium
     root's discriminant is exactly ``V_P^(0)**2 - 4 V_E rho_y V_A^(0)``, which collapses to a
     perfect square at ``rho_y = 0``, the root-selection test needs this or it silently fails to
-    recognise the root that vanishes. Same limitation bit the mate-correlation check in
+    recognize the root that vanishes. Same limitation bit the mate-correlation check in
     task-20260804-151347.
     """
     replaced = expression.replace(
@@ -129,7 +129,7 @@ class Equilibrium:
     definitions: dict = None
 
     def _resolve(self, values: dict) -> dict:
-        """Accept ``{"V_A0": 0.4}`` as well as ``{symbol: value}``, and rationalise numbers."""
+        """Accept ``{"V_A0": 0.4}`` as well as ``{symbol: value}``, and rationalize numbers."""
         resolved = {}
         for key, value in values.items():
             symbol = self.symbols[key] if isinstance(key, str) else key

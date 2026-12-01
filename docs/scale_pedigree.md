@@ -64,7 +64,7 @@ existed and after:
 | 5 | 145s | 0.476s |
 
 A 300× difference at five generations. `RAMEngine.cov` therefore computes the entry directly and
-never materialises `Sigma` when co-paths are present. `sigma()` remains the primary object and is
+never materializes `Sigma` when co-paths are present. `sigma()` remains the primary object and is
 still correct — it is just the wrong tool at depth. **Ask for the covariances you want.**
 
 ## Keep results in per-generation symbols

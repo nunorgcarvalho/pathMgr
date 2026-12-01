@@ -192,7 +192,7 @@ def emit(
     legend: bool = False,
     **kwargs,
 ):
-    """Write the three artefacts for one figure: ``.tikz``, ``.png``, and ``.pdf`` if possible.
+    """Write the three artifacts for one figure: ``.tikz``, ``.png``, and ``.pdf`` if possible.
 
     ``legend`` is handled separately from the rest of ``kwargs`` because it is **raster-only**:
     :func:`to_image` draws an edge-type key, and the TikZ back end has no such parameter -- a

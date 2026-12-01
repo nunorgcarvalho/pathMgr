@@ -159,7 +159,7 @@ def diamond() -> pm.Model:
 
 
 def standardized_regression() -> pm.Model:
-    """A standardized model, to check units are honoured rather than assumed."""
+    """A standardized model, to check units are honored rather than assumed."""
     return pm.from_text(
         """
         units: standardized to base generation (gen 0)

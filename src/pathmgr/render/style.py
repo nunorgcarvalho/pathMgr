@@ -5,13 +5,13 @@ matters most -- **the three edge types must be unmistakable from one another**.
 
     directed    a -> b     straight, ONE arrowhead
     bidirected  a <-> b    CURVED, TWO arrowheads
-    co-path     a -- b     straight, NO arrowheads, thicker, distinct colour
+    co-path     a -- b     straight, NO arrowheads, thicker, distinct color
 
 The co-path distinction is deliberately over-invested in. It is a different *kind* of thing --
 covariance induced by matching, which propagates to the causes of the matched variables -- and a
 reader who mistakes it for a covariance arrow will apply the wrong tracing rules and get a wrong
 answer by hand. So it differs from a bidirected edge on three axes at once (arrowheads, curvature,
-weight) and stays distinguishable in greyscale, where colour is gone but "no arrowheads and
+weight) and stays distinguishable in grayscale, where color is gone but "no arrowheads and
 thicker" survives. :func:`DiagramStyle.legend_entries` exists so a figure can say so outright.
 """
 
@@ -182,17 +182,17 @@ class DiagramStyle:
     # -- edge appearance --------------------------------------------------------------
     directed_width: float = 0.7
     bidirected_width: float = 0.7
-    #: thicker than the arrows: the greyscale-safe half of the co-path distinction
+    #: thicker than the arrows: the grayscale-safe half of the co-path distinction
     copath_width: float = 1.6
     #: how far a bidirected edge bows, in degrees of TikZ bend / matplotlib rad
     bidirected_bend: float = 30.0
 
-    # -- colours (also used by the raster back end) ------------------------------------
+    # -- colors (also used by the raster back end) ------------------------------------
     node_colour: str = "black"
     node_fill: str = "white"
     directed_colour: str = "black"
     bidirected_colour: str = "black"
-    #: the colourful half of the co-path distinction
+    #: the colorful half of the co-path distinction
     copath_colour: str = "#B03A2E"
     highlight_colour: str = "#1F77B4"
     faded_colour: str = "#BBBBBB"
@@ -220,7 +220,7 @@ class DiagramStyle:
     #: it reads as intent at the call site.
     suppressed_labels: frozenset[tuple[str, str]] = frozenset()
     #: render a symbol or subexpression under the name the *document* uses for it, e.g.
-    #: ``{V_A0 + V_E: r"\VPo"}``. The analogue of ``node_label_overrides``, keyed by expression
+    #: ``{V_A0 + V_E: r"\VPo"}``. The analog of ``node_label_overrides``, keyed by expression
     #: rather than by node, and the channel captions use for symbols the surrounding prose has
     #: already named. Composite keys work, not only plain symbols -- see
     #: :func:`pathmgr.core.tracing.tex`.
@@ -259,16 +259,16 @@ class DiagramStyle:
     #: perpendicular offsets in cm reachable only with a leader
     leader_offsets: tuple[float, ...] = (0.75, 1.1, 1.5)
     #: hairline width for a leader, in pt. Deliberately more than a true hairline: at the size
-    #: these print, and inside a \footnotesize float, 0.3pt of light grey is close to invisible --
+    #: these print, and inside a \footnotesize float, 0.3pt of light gray is close to invisible --
     #: and a leader nobody can see is worse than none, because the label then reads as unattached.
     leader_width: float = 0.45
-    #: grey rather than black so the leader reads as annotation and not as an edge, but dark enough
+    #: gray rather than black so the leader reads as annotation and not as an edge, but dark enough
     #: to survive printing
     leader_colour: str = "#555555"
 
     # -- coefficient coding -------------------------------------------------------------
     #: lift a coefficient that appears on many edges off those edges and into the legend, coding it
-    #: as a colour + dash pattern instead. **Off by default**: it changes a dense figure by design,
+    #: as a color + dash pattern instead. **Off by default**: it changes a dense figure by design,
     #: and doing that silently to every existing figure is not acceptable.
     code_repeated_coefficients: bool = False
     #: how many edges a coefficient must appear on before it is worth coding
@@ -298,9 +298,9 @@ class DiagramStyle:
 
     # -- helpers ----------------------------------------------------------------------
     def edge_label(self, key: tuple[str, str], value: sp.Expr) -> str:
-        """LaTeX math for an edge, honouring any override or suppression for that edge.
+        """LaTeX math for an edge, honoring any override or suppression for that edge.
 
-        Suppression is checked here rather than in each back end so it cannot be honoured by the
+        Suppression is checked here rather than in each back end so it cannot be honored by the
         placement pass and then quietly ignored by whichever renderer forgot -- the failure the
         moved-loop regression was made of.
         """

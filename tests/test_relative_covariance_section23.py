@@ -396,7 +396,7 @@ def test_every_row_of_the_relationship_class_table(entry, oracles):
 def test_every_rows_declared_mating_distance_matches_its_pedigree(entry):
     """A record's ``N_mu`` is checked against the pedigree, not taken on trust.
 
-    :class:`PathProperties` is hand-written -- which path to use is a modelling choice under
+    :class:`PathProperties` is hand-written -- which path to use is a modeling choice under
     ``Dominant-path``, so it has to be. But ``N_mu`` is a structural fact about the mating graph,
     and a typo in it would change the closed form *and* nothing else, producing a clean
     disagreement that looks like a finding about the writeup. So: for every row with a mating
@@ -623,7 +623,7 @@ def test_a_second_N_o_of_one_case_hardens_that_branch(oracles):
 
 
 def test_the_decomposition_renders_as_a_per_chain_contribution_table(oracles):
-    """``Decomposition.to_latex(style="tabular")`` already is the diagnostic artefact.
+    """``Decomposition.to_latex(style="tabular")`` already is the diagnostic artifact.
 
     A per-chain contribution table is what makes a formula-vs-simulation mismatch diagnosable at a
     glance rather than by reading expressions -- and the tracer already emits one, so this pins
@@ -818,7 +818,7 @@ def test_the_g_only_covariance_table(oracles):
     predicts the genetic value their child received from the **other** parent, because assortment
     matched the parents on phenotype -- while a parent's genetic value does not predict the
     child's environment. So ``Cov[y_parent, g_child] > Cov[g_parent, y_child]``, and an
-    implementation that symmetrised the mixed case would pass every other test in this file.
+    implementation that symmetrized the mixed case would pass every other test in this file.
     """
     oracle = oracles["collateral"]
     eq = oracle.equilibrium

@@ -180,7 +180,7 @@ class RAMEngine:
         With co-paths this is the expensive object: every co-path sequence contributes an outer
         product over the whole matrix. :meth:`cov` does **not** go through it -- see
         :meth:`_copath_entry` -- so asking for one covariance of a deep pedigree is cheap even
-        when materialising all of Sigma would not be.
+        when materializing all of Sigma would not be.
         """
         self._refresh()
         assert self._sigma0 is not None
@@ -364,7 +364,7 @@ class RAMEngine:
         return oriented
 
     def _copath_entry(self, row: int, column: int, oriented=None, sigma0=None) -> sp.Expr:
-        """One entry of Sigma, without materialising the whole matrix.
+        """One entry of Sigma, without materializing the whole matrix.
 
         The same sum over sequences of distinct-process co-paths as :meth:`_apply_copaths`, but
         for a single ``(row, column)``. Each sequence contributes the **scalar**

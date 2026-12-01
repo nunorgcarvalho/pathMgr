@@ -5,20 +5,20 @@ space in the most congested band of the figure. No placement algorithm beats not
 redundant labels. So: when a coefficient appears on enough edges, drop its inline label everywhere
 and give those edges a distinct appearance, with a legend to decode it.
 
-This is the same idea `show_unit_coefficients` already applies to coefficients of 1, generalised --
+This is the same idea `show_unit_coefficients` already applies to coefficients of 1, generalized --
 Sunde's "from here on, we will omit the unit path coefficients" with the value stated once instead
 of assumed.
 
 Four things here are load-bearing rather than cosmetic.
 
-**Two channels, not one.** Colour alone would fail this module's own stated principle: the co-path
-distinction is over-invested in precisely so it "stays distinguishable in greyscale". A colour-only
+**Two channels, not one.** Color alone would fail this module's own stated principle: the co-path
+distinction is over-invested in precisely so it "stays distinguishable in grayscale". A color-only
 coefficient encoding is strictly worse than today when printed -- every coded edge becomes an
 identical black line *with its label now removed*. So every code carries a **dash pattern** as well
-as a colour, and the dash is what survives greyscale, photocopying, and a colourblind reader.
+as a color, and the dash is what survives grayscale, photocopying, and a colorblind reader.
 
 **Solid is reserved.** Every coded pattern is non-solid, so a coded edge is distinguishable from an
-ordinary unlabelled one, not merely from the other coded ones.
+ordinary unlabeled one, not merely from the other coded ones.
 
 **Keyed on the VALUE, never the edge type.** The eight `1/4` self-loops in `pair_offspring_2v` are
 equal only because `a^(0)_kk = 0` in the base population; the corresponding ones in
@@ -46,9 +46,9 @@ from ..core.model import Model
 
 __all__ = ["CodedCoefficient", "CoefficientCoding", "code_coefficients"]
 
-#: Colourblind-safe qualitative hues (Okabe-Ito and Paul Tol), deliberately EXCLUDING anything near
-#: the three meanings colour already carries in this package: the co-path red ``#B03A2E``, the
-#: highlight blue ``#1F77B4``, and the faded grey ``#BBBBBB``. Coefficient identity is a fourth
+#: Colorblind-safe qualitative hues (Okabe-Ito and Paul Tol), deliberately EXCLUDING anything near
+#: the three meanings color already carries in this package: the co-path red ``#B03A2E``, the
+#: highlight blue ``#1F77B4``, and the faded gray ``#BBBBBB``. Coefficient identity is a fourth
 #: meaning on an already-crowded channel, which is why it never travels alone.
 PALETTE: tuple[str, ...] = (
     "#E69F00",  # orange
@@ -60,7 +60,7 @@ PALETTE: tuple[str, ...] = (
 )
 
 #: Dash patterns, as (on, off) runs in pt. **None is solid**: an ordinary edge must stay
-#: distinguishable from a coded one after the colour is gone.
+#: distinguishable from a coded one after the color is gone.
 DASHES: tuple[tuple[float, ...], ...] = (
     (3.0, 2.0),
     (1.0, 2.0),
@@ -114,7 +114,7 @@ class CoefficientCoding:
         return self.by_edge.get((kind, (key[1], key[0])))
 
     def legend_entries(self) -> tuple[tuple[str, str, tuple[float, ...], str], ...]:
-        """``(colour, dash, latex)`` per coded coefficient, derived from what was elided.
+        """``(color, dash, latex)`` per coded coefficient, derived from what was elided.
 
         Never written independently of :attr:`coded`. ``style.py`` records a real incident where a
         caption contradicted the diagram above it, and a legend that disagrees with the edges it
@@ -158,8 +158,8 @@ def code_coefficients(
     coded. Coding it would dash two dozen edges and add a legend entry to remove a label nobody was
     looking at -- pure cost. Only coefficients that would otherwise appear on the diagram qualify.
 
-    Co-paths are left out entirely: their colour already means "co-path", there are few of them,
-    and recolouring one would collide with the distinction the whole style module is built around.
+    Co-paths are left out entirely: their color already means "co-path", there are few of them,
+    and recoloring one would collide with the distinction the whole style module is built around.
     """
     census: dict[tuple[str, str], list[tuple[str, str]]] = {}
     values: dict[tuple[str, str], sp.Expr] = {}

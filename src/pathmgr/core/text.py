@@ -28,7 +28,7 @@ Directed paths -- ``dst ~ terms``, read as "dst regresses on ..."::
     y_i ~ g_i + e_i                            # coefficient 1 is implied
     y   ~ b1*x1 + b2*x2
     g_o ~ 1/2*g_m + 1/2*g_p + s_o              # exact rationals, not floats
-    g_c ~ ((1 + rho_g)/2)*g_p                  # parenthesise a compound coefficient
+    g_c ~ ((1 + rho_g)/2)*g_p                  # parenthesize a compound coefficient
 
 Co-paths -- ``a -- terms``, covariance from matching (Sunde's arrowless line)::
 
@@ -48,7 +48,7 @@ Bidirected covariances -- ``a ~~ terms``, disturbance covariances (see
     g_i ~~ (V_A*pi_ij)*g_j                     # expression value
     e_m ~~ (rho_g*V_E)*g_p                     # one person's environment, another's genes
 
-The one rule worth internalising
+The one rule worth internalizing
 --------------------------------
 **Every term on a right-hand side must end in a variable name.** In ``(V_A*pi_ij)*g_j`` the
 trailing identifier ``g_j`` is the variable and everything before the final ``*`` is the
@@ -172,7 +172,7 @@ def from_text(text: str, name: str | None = None) -> Model:
             # of the line and this bracket is attached to a term.
             standardized = False
             if op == "--" and coeff_text is not None:
-                # _split_term hands back a sign-prefixed, parenthesised coefficient
+                # _split_term hands back a sign-prefixed, parenthesized coefficient
                 # ('-([rho_y])'), so peel those off before looking for the marker.
                 sign, rest = "", coeff_text.strip()
                 if rest.startswith("-"):

@@ -130,7 +130,7 @@ def test_the_copath_coefficient_is_generation_indexed():
     engine = pm.RAMEngine(unrolled.model)
     # V_A(t) is carried as a free symbol, so a partner's variance and the CHILD's computed variance
     # agree only once the recursion is applied -- hence the substitution. Without it the ratio is
-    # correct but unsimplified, which is a comparison problem, not a modelling one.
+    # correct but unsimplified, which is a comparison problem, not a modeling one.
     recursion = unrolled.recursion_substitutions()
     for couple in pedigree.couples:
         t = couple.generation

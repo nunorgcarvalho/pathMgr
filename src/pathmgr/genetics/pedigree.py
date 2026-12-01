@@ -450,7 +450,7 @@ def am_pedigree(
 # ======================================================================================
 @dataclass
 class AMParameters:
-    """The assortative-mating parameters, and the modelling choices that are easy to hide.
+    """The assortative-mating parameters, and the modeling choices that are easy to hide.
 
     ``hold`` says which quantity is held constant across generations. ``"rho_y"`` follows Sunde et
     al. 2024 (Supp. Note 2.1) and the writeup: the phenotypic correlation between partners is the
@@ -631,7 +631,7 @@ class UnrolledModel:
         return best
 
     def explain_compaction(self) -> str:
-        """One line naming what the display symbols mean, so a compacted result is never unlabelled."""
+        """One line naming what the display symbols mean, so a compacted result is never unlabeled."""
         unit = self._unit_phenotypic_generations()
         note = f"; V_P({', '.join(str(t) for t in unit)}) = 1 by assumption" if unit else ""
         return (
@@ -672,7 +672,7 @@ class UnrolledModel:
         return values
 
     #: half-width of one individual's block of nodes, in cm. Generation spacing must exceed twice
-    #: this or neighbouring people's nodes interleave -- which is how an edge belonging to one
+    #: this or neighboring people's nodes interleave -- which is how an edge belonging to one
     #: person ends up drawn through a *different* person's node.
     BLOCK_HALF_WIDTH = 1.35
     #: vertical offset of ``g`` above the individual's ``y``
@@ -690,7 +690,7 @@ class UnrolledModel:
 
         **It is narrower than the spacing between people**, so no edge belonging to one individual
         traverses another's nodes. The previous layout put ``s`` at ``x - 1.75`` while the
-        neighbour's ``e`` sat at ``x - 1.85`` -- 0.1 cm apart, and each one's edge ran through the
+        neighbor's ``e`` sat at ``x - 1.85`` -- 0.1 cm apart, and each one's edge ran through the
         other's node.
 
         **The generations are far enough apart that the transmission corridor is clear.**
@@ -765,7 +765,7 @@ def g_level_model(
         V_A0 if t == 0 else model.declare(f"V_A_{t}", positive=True) for t in range(n)
     )
     V_K = (
-        # canonicalise through the model, so `unrolled.V_K` is the symbol the MODEL registered.
+        # canonicalize through the model, so `unrolled.V_K` is the symbol the MODEL registered.
         # A symbol handed in by a caller carries its own sympy assumptions; the registry gives it
         # the model's, and the two do not compare equal -- so returning the caller's object would
         # make `subs(unrolled.V_K, ...)` silently do nothing.

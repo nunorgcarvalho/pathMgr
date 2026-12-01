@@ -24,7 +24,7 @@ NOTEBOOK = Path(__file__).resolve().parent.parent / "examples" / "pathmgr_tour.i
 
 # exc_type is explicit so that a *partially* installed nbconvert -- which raises ImportError rather
 # than ModuleNotFoundError -- also skips instead of failing the suite. It is pytest 9.1's default
-# behaviour anyway, and passing it silences the deprecation warning on 9.0.
+# behavior anyway, and passing it silences the deprecation warning on 9.0.
 nbformat = pytest.importorskip("nbformat", reason="needs pathmgr[notebook]", exc_type=ImportError)
 nbconvert = pytest.importorskip("nbconvert", reason="needs pathmgr[notebook]", exc_type=ImportError)
 

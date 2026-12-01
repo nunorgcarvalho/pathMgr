@@ -4,7 +4,7 @@ Two things here are more than cosmetic and are tested as such.
 
 **The three edge types must be unmistakable.** A reader who takes a co-path for a covariance
 arrow will apply the wrong tracing rules and get a wrong answer by hand, so the co-path is
-asserted to differ from a bidirected edge on arrowheads *and* weight *and* colour, and to carry
+asserted to differ from a bidirected edge on arrowheads *and* weight *and* color, and to carry
 no arrow tips at all.
 
 **The TikZ must actually compile**, not merely look plausible -- verified by running pdflatex
@@ -98,7 +98,7 @@ def test_the_three_edge_types_are_visually_distinct():
     assert style.copath_width > style.bidirected_width
     assert style.copath_width > style.directed_width
 
-    # colour: the co-path is drawn in its own, declared as a real colour not a raw hex
+    # color: the co-path is drawn in its own, declared as a real color not a raw hex
     assert "\\definecolor" in tex
     assert style.copath_colour.lstrip("#").upper() in tex
 
@@ -262,7 +262,7 @@ def test_highlighting_emphasises_the_chain_and_fades_the_rest():
     faded_hex = style.faded_colour.lstrip("#").upper()
     assert highlight_hex in tex  # the chain's edges
     assert faded_hex in tex  # everything else
-    # the co-path the chain crosses is drawn emphasised, at the boosted width
+    # the co-path the chain crosses is drawn emphasized, at the boosted width
     boosted = f"{style.copath_width * style.highlight_scale:.2f}pt"
     assert boosted in tex
 
@@ -455,7 +455,7 @@ def test_a_style_flag_never_suppresses_a_highlighted_edge():
     loops = [line for line in with_highlight.splitlines() if "loop above" in line]
     assert len(loops) == 2, "the chain's own two z <-> z variances must be drawn"
     highlight_hex = tidy.highlight_colour.lstrip("#").upper()
-    assert all(highlight_hex in line for line in loops), "and emphasised"
+    assert all(highlight_hex in line for line in loops), "and emphasized"
     # the 1/2 they contribute is visible
     assert all("\\frac{1}{2}" in line for line in loops)
 
@@ -504,7 +504,7 @@ def test_tikz_nodes_use_inner_sep_rather_than_a_uniform_minimum():
 
 
 def test_edges_stop_at_the_node_boundary():
-    """No arrow may be drawn to a node's centre and then covered by the node."""
+    """No arrow may be drawn to a node's center and then covered by the node."""
     from pathmgr.render.placement import Rect, boundary_point
 
     rect = Rect(0.0, 0.0, 2.0, 1.0)
@@ -776,10 +776,10 @@ def test_a_class_figure_renders_in_both_back_ends(index):
 def test_render_class_draws_into_an_axes_the_caller_supplies():
     """The entry point a notebook uses instead of a committed image.
 
-    A static image of a pedigree is the same class of artefact as a hand-typed table: it agrees
+    A static image of a pedigree is the same class of artifact as a hand-typed table: it agrees
     with the model until it quietly does not. Drawn at execution time from the same object the
     oracle queried, it cannot drift -- which is why the notebook consumer asked for a call rather
-    than a file, and why this pins that the call honours the Axes it is given rather than making
+    than a file, and why this pins that the call honors the Axes it is given rather than making
     its own.
     """
     import matplotlib
@@ -1289,7 +1289,7 @@ _SEGREGATION = "(V_A*(1 - rho_y*V_A/(V_A + V_E))/2)"
 def _oversized_label_model():
     """The shape that motivated leader lines: a label wider than any gap around its node.
 
-    Modelled on the writeup's genetic-values figure -- two parents, two offspring, environment
+    Modeled on the writeup's genetic-values figure -- two parents, two offspring, environment
     folded onto the phenotype -- where the offspring segregation variance renders as a nested
     fraction. Written out here rather than imported, because a pathMgr test may not depend on
     another project's repo.
@@ -1416,7 +1416,7 @@ def test_leaders_can_be_switched_off():
 
 
 # ======================================================================================
-# coefficient coding: colour + dash + legend (task-20260821-161359, item 1)
+# coefficient coding: color + dash + legend (task-20260821-161359, item 1)
 # ======================================================================================
 def _repeated_coefficient_model(n: int = 6):
     """``n`` edges sharing one coefficient, plus a couple that do not."""
@@ -1493,9 +1493,9 @@ def test_directed_and_bidirected_are_coded_separately():
 
 
 def test_every_coded_appearance_survives_greyscale():
-    """Colour alone would be strictly worse than today: the label is gone and the hue is not.
+    """Color alone would be strictly worse than today: the label is gone and the hue is not.
 
-    The dash is the channel that survives printing, photocopying and a colourblind reader, so
+    The dash is the channel that survives printing, photocopying and a colorblind reader, so
     every code must be non-solid AND distinct from every other code's dash.
     """
     lines = ["positive: V"]
@@ -1649,7 +1649,7 @@ def test_a_moved_loop_carries_no_in_path_label():
     compiles with zero errors, scores clean on the collision metric, and is stable under the
     determinism test: three checks that all pass while the figure is visibly wrong.
 
-    So this asserts the emitted artefact instead: a moved loop's draw carries no node.
+    So this asserts the emitted artifact instead: a moved loop's draw carries no node.
     """
     tex = to_tikz(_moved_loop_model(), layout=_moved_loop_layout(), style=DiagramStyle())
     moved = [line for line in tex.splitlines() if "to[loop," in line]
@@ -1779,7 +1779,7 @@ def test_a_positional_override_is_keyed_either_way_round():
 
 
 def test_an_overridden_label_is_still_an_obstacle_for_the_others():
-    """Otherwise placing one label by hand quietly breaks its neighbours."""
+    """Otherwise placing one label by hand quietly breaks its neighbors."""
     from pathmgr.render.placement import label_rect, labelled_edges as build, place_labels
 
     model = pm.from_text(

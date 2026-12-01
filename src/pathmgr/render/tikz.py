@@ -9,7 +9,7 @@ Conventions (see :mod:`pathmgr.render.style` for why the co-path is over-differe
     latent variable      ellipse
     directed  a -> b     straight, one arrowhead
     bidirected a <-> b   curved, two arrowheads; a self-edge is a variance loop
-    co-path   a -- b     straight, NO arrowheads, thicker, distinct colour
+    co-path   a -- b     straight, NO arrowheads, thicker, distinct color
 
 Required packages: ``tikz`` with ``shapes.geometric`` (for the latent ellipse) and ``arrows.meta``
 (for the default Stealth arrow tips), plus ``xcolor``. ``popstatgenwriteups``' ``config.sty`` loads
@@ -89,10 +89,10 @@ def highlight_sets(chain) -> tuple[set, set, set]:
 
 
 class _Colours:
-    """Maps colour specs to TikZ names, emitting \\definecolor for any ``#RRGGBB`` value.
+    """Maps color specs to TikZ names, emitting \\definecolor for any ``#RRGGBB`` value.
 
     A raw hex spec cannot go straight into TikZ: ``#`` is a TeX macro-parameter character and
-    trips ``Illegal parameter number``. Named colours pass through untouched.
+    trips ``Illegal parameter number``. Named colors pass through untouched.
     """
 
     def __init__(self) -> None:
@@ -158,7 +158,7 @@ def _preamble(
 def coefficient_legend_tikz(
     model: Model, style: DiagramStyle | None = None, highlighting: bool = False
 ) -> str:
-    """A standalone ``tikzpicture`` decoding the coefficient colours, or ``""`` if none were coded.
+    """A standalone ``tikzpicture`` decoding the coefficient colors, or ``""`` if none were coded.
 
     Emitted **separately** from the diagram rather than inside it, because where a legend belongs
     is the document's call, not the library's: one of these figures is a ``sidewaysfigure`` on its
@@ -207,8 +207,8 @@ def to_tikz(
     """A bare ``tikzpicture`` for ``model``.
 
     ``layout`` may be partial -- unplaced nodes are filled in automatically. ``highlight`` takes
-    a :class:`pathmgr.Chain`: its edges are drawn emphasised and, if
-    ``style.fade_unhighlighted``, everything else is greyed out. With ``caption_chain`` the
+    a :class:`pathmgr.Chain`: its edges are drawn emphasized and, if
+    ``style.fade_unhighlighted``, everything else is grayed out. With ``caption_chain`` the
     chain's own path string is emitted beneath the diagram, so the figure states which term it
     is showing.
     """
@@ -424,7 +424,7 @@ def _edge_options(
 ) -> str:
     """Draw options for one edge, including any coefficient coding.
 
-    Precedence, decided deliberately: **highlighting wins on colour and width** so a chain still
+    Precedence, decided deliberately: **highlighting wins on color and width** so a chain still
     reads as the chain, but **the dash pattern survives both highlight and fade**. That is the
     payoff of coding on two channels -- coefficient identity is not erased by the act of studying a
     chain, nor by being pushed into the background.
@@ -514,7 +514,7 @@ def _label_node(
     direction: tuple[float, float] | None = None,
     name: str | None = None,
 ) -> str:
-    """A TikZ ``node`` for an edge label, honouring the collision-avoiding placement.
+    """A TikZ ``node`` for an edge label, honoring the collision-avoiding placement.
 
     ``pos=`` moves it along the edge and the shifts move it perpendicular; both come from
     :func:`pathmgr.render.placement.place_labels`, which both back ends share so they agree.

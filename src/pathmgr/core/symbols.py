@@ -59,7 +59,7 @@ class SymbolRegistry:
         """Create ``name`` with explicit sympy assumptions (e.g. ``positive=True``).
 
         Must happen before the name is first used, because changing a symbol's assumptions
-        changes its identity and would split it into two non-cancelling symbols.
+        changes its identity and would split it into two non-canceling symbols.
         """
         if name in self._symbols:
             existing = self._declared.get(name, self.DEFAULT_ASSUMPTIONS)
@@ -101,7 +101,7 @@ class SymbolRegistry:
             )
         else:
             expr = sp.sympify(value, rational=True)
-        # Register any symbol the parse invented, and canonicalise symbols that arrived
+        # Register any symbol the parse invented, and canonicalize symbols that arrived
         # inside a pre-built sympy expression to this registry's versions where names match.
         return self._canonicalise(expr)
 
@@ -114,7 +114,7 @@ class SymbolRegistry:
         first appeared in a string or via :meth:`get` -- and two same-named symbols with
         differing assumptions are *unequal* in sympy and will not cancel.
 
-        Note what this does and does not promise. It normalises **assumptions**, not object
+        Note what this does and does not promise. It normalizes **assumptions**, not object
         identity: when the incoming symbol already equals the registered one, sympy's ``subs``
         skips equal old/new pairs and returns the original object. That is harmless, because
         equal symbols are interchangeable everywhere in sympy. Do not write code (or tests)

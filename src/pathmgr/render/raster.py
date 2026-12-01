@@ -11,7 +11,7 @@ matplotlib is imported **inside** the functions, so ``import pathmgr`` never pul
 dependency and the core stays computable without one.
 
 Edges are clipped at each node's real boundary (see :mod:`pathmgr.render.placement`) rather than
-shrunk by a constant, because matplotlib will otherwise happily draw an arrow to a patch's centre
+shrunk by a constant, because matplotlib will otherwise happily draw an arrow to a patch's center
 and let the patch cover the arrowhead.
 
 Draw order matters and is chosen to match TikZ: node **fills** below the edges, edges above them,
@@ -248,7 +248,7 @@ def draw_on_axes(
             top = y + rects[edge.a].height / 2
             radius = max(0.16, rects[edge.a].height * 0.4)
             # A loop that had no reason to move keeps the drawing it has always had. One that did
-            # move is the SAME construction rotated about the node centre, so the default
+            # move is the SAME construction rotated about the node center, so the default
             # (direction 90, looseness 6) is reproduced exactly rather than approximated.
             loop = placements.get((edge.a, edge.a))
             direction = DEFAULT_LOOP_DIRECTION if loop is None or loop.loop_direction is None else loop.loop_direction

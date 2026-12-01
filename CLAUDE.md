@@ -164,7 +164,7 @@ assume: V_A + V_E = 1                  # side relation, not an edge
 y_i ~ g_i + e_i                        # directed; coefficient 1 implied
 y   ~ b1*x1 + b2*x2
 g_o ~ 1/2*g_m + 1/2*g_p + s_o          # exact rationals, not floats
-g_c ~ ((1 + rho_g)/2)*g_p              # parenthesise a compound coefficient
+g_c ~ ((1 + rho_g)/2)*g_p              # parenthesize a compound coefficient
 
 x1  ~~ V_1*x1                          # a variance
 g_i ~~ (V_A*pi_ij)*g_j                 # a covariance, expression value
@@ -178,7 +178,7 @@ Directives may appear in any order (they are all processed before the equations)
 position. Every parse error carries its line number and the offending line
 (`TextSyntaxError`).
 
-**The one rule to internalise: every right-hand-side term must end in a variable name.**
+**The one rule to internalize: every right-hand-side term must end in a variable name.**
 In `(V_A*pi_ij)*g_j` the trailing identifier is the variable and everything before the final
 `*` is the coefficient. There is deliberately **no** bare-variance shorthand, because
 `g_i ~~ V_A` cannot be disambiguated — is `V_A` the variance of `g_i`, or a variable it
@@ -384,7 +384,7 @@ caption renders as `spousesofsibs` and `rho_g * *2`. `legend=` is **raster-only*
 no such parameter, and `emit` splits it out for that reason.
 
 **A per-chain contribution table already exists**: `Decomposition.to_latex(style="tabular")`. That
-is the artefact that makes a formula-vs-simulation mismatch diagnosable at a glance, so do not
+is the artifact that makes a formula-vs-simulation mismatch diagnosable at a glance, so do not
 build a second one. Half siblings are the case worth looking at — Nagylaki's
 `(1 + 2 rho_g + rho_g rho_y)/4` decomposes into five routes, and a total alone cannot say which is
 disagreeing.
@@ -406,33 +406,33 @@ from pathmgr.render import to_tikz, to_standalone, write_pdf, to_image, Layout, 
 to_tikz(model, layout=Layout({"y_m": (0, 0), ...}))   # snippet to paste into a writeup
 write_pdf(model, "fig.pdf")                            # compiles it (pdflatex)
 to_image(model, "fig.png", legend=True)                # matplotlib: png / svg / pdf
-to_tikz(model, highlight=chain)                        # ONE traced chain, emphasised + captioned
+to_tikz(model, highlight=chain)                        # ONE traced chain, emphasized + captioned
 ```
 
 **The three edge types must be visually unmistakable**, and that is a correctness concern, not a
 cosmetic one: a reader who takes a co-path for a covariance arrow applies the wrong tracing rules
 and gets a wrong answer by hand. So the co-path differs on three axes at once and stays
-distinguishable in greyscale:
+distinguishable in grayscale:
 
 | edge | shape | arrowheads | weight |
 |---|---|---|---|
 | directed `a -> b` | straight | one | thin |
 | bidirected `a <-> b` | **curved** | **two** | thin |
-| co-path `a -- b` | straight | **none** | **thick, own colour** |
+| co-path `a -- b` | straight | **none** | **thick, own color** |
 
 `to_image(..., legend=True)` draws a key. A variance is a self-loop, suppressible with
 `DiagramStyle(show_variances=False)`.
 
 **A style flag governs what CONTEXT is drawn; it must never suppress a highlighted edge.**
 `show_variances=False` still hides the surrounding variances, but the chain's own are always drawn
-and emphasised — in the allele chain the two `z <-> z` loops carry the `1/2 * 1/2` that produces the
+and emphasized — in the allele chain the two `z <-> z` loops carry the `1/2 * 1/2` that produces the
 whole `/4`, so hiding them makes the figure contradict its caption and leaves a hand-tracing reader
 off by a factor of four. `DiagramStyle.draws_variance()` is where the rule lives; any new filter
 must follow it, and `test_the_suppression_rule_is_stated_once_and_covers_every_filter` enumerates
 them.
 
 **Highlighting a traced chain is the figure this project exists to produce** — the diagram and
-the covariance in one object. Pass any `Chain` from the tracer; its edges are emphasised, the rest
+the covariance in one object. Pass any `Chain` from the tracer; its edges are emphasized, the rest
 faded, and the caption gives both the Wright chain and **the product being formed**
 (`Cov[...] = 1/2 · β · μ · β · 1/2 = ...`), from `Chain.tex_factors()` / `tex_contribution()`. `examples/make_figures.py` produces
 it for the allele-level model, where the highlighted chain *is* the proof that a co-path reaches
@@ -464,7 +464,7 @@ diagram above it (`show_unit_coefficients=True` drew seven factors while the cap
 `core` may not import `render`; `Chain.tex_caption(omit_unit=..., latex_names=...)` takes them.
 
 **`latex_names` renders a symbol the way the *document* names it** — `{V_A0 + V_E: r"\VPo"}` — the
-analogue of `node_label_overrides` but keyed by expression, and it applies to edge labels as well as
+analog of `node_label_overrides` but keyed by expression, and it applies to edge labels as well as
 captions so one figure cannot call the same sum two different things. **Composite** keys work, not
 only plain symbols, which is the case that actually came up; `pathmgr.core.tracing.tex()` does it by
 substituting a placeholder symbol, longest key first. Note the raster back end **drops names it
@@ -472,14 +472,14 @@ cannot typeset**: a document macro is defined in the document, and matplotlib's 
 seen it, so `to_image` falls back to the plain expression rather than raising mid-`savefig`. TikZ
 output, which goes to real LaTeX, keeps them.
 
-**A repeated coefficient can be coded into the edge instead of labelled on every edge.**
+**A repeated coefficient can be coded into the edge instead of labeled on every edge.**
 `code_repeated_coefficients` (OFF by default — it changes a dense figure by design) lifts any
 coefficient appearing on `coefficient_code_threshold` edges into the legend, drawing those edges with
-a colour **and a dash pattern**. The dash is not decoration: colour alone would fail this module's own
-greyscale principle, and printed it would leave every coded edge an identical black line *with its
+a color **and a dash pattern**. The dash is not decoration: color alone would fail this module's own
+grayscale principle, and printed it would leave every coded edge an identical black line *with its
 label removed*. Solid is reserved for uncoded edges. Keyed on the **value**, never the edge type, and
 directed/bidirected counted separately — grouping by "self-loop" would state one number for several
-different ones. Highlight wins on colour and width; **the dash survives highlight and fade**, so
+different ones. Highlight wins on color and width; **the dash survives highlight and fade**, so
 coefficient identity is not erased by studying a chain. Assignment is hashed, not sorted, so it is
 *stable*: a new coefficient does not reshuffle the others and the writeup does not churn. Off when
 `highlight=` is passed. `CoefficientCoding.coded` is the elided set, exposed as data —
@@ -489,8 +489,8 @@ coefficient identity is not erased by studying a chain. Assignment is hashed, no
 `label_placement_overrides` sets *where* a label goes (`label_overrides` only ever set its text),
 `loop_overrides` aims a variance loop, and `suppressed_labels` removes one entirely. All keyed either
 way round, like `label_overrides`. An overridden label is still an obstacle, so pinning one by hand
-does not quietly break its neighbours. Suppression is enforced in `edge_label`, not per back end —
-honouring it in placement and forgetting it in a renderer is exactly what the moved-loop regression
+does not quietly break its neighbors. Suppression is enforced in `edge_label`, not per back end —
+honoring it in placement and forgetting it in a renderer is exactly what the moved-loop regression
 was made of.
 
 **`diagnose()` also reports the figure's SIZE, because nothing else did.** Every collision metric
@@ -500,7 +500,7 @@ That happened: a `sidewaysfigure` came out 0 collisions / 0 ambiguous / 0 crossi
 overfull hbox, because the two outermost loops had open air beside them and went flat sideways,
 putting their labels outside the node span. `Extent` reports width, height, the node span, the
 `overhang` between them, and which labels reach outside it; `diagnose(max_width=…)` turns that into
-a tripwire that names the responsible labels. **Report only** — the placer is not made to optimise
+a tripwire that names the responsible labels. **Report only** — the placer is not made to optimize
 under a size budget, which would trade away collision-freedom nobody asked to lose. The absolute cm
 are estimated (~5% low on the measured figure); the overhang and the named labels are the exact,
 actionable part.
@@ -515,7 +515,7 @@ metric for a reason no reader could see. Re-reporting the existing figures: ambi
 **Group a decomposition by crossing set before believing a chain's factors.**
 `Decomposition.by_crossings()` groups chains by *which matings they cross* and sums each group;
 `report("crossings")` prints it. This is a correctness affordance, not a convenience: **a single
-chain's factor list looks exactly like an explanation** — a product of recognisable quantities in
+chain's factor list looks exactly like an explanation** — a product of recognizable quantities in
 the right shape — and is correct for that chain while not being what the person it runs through
 contributes. Where a mating chain passes through someone, one chain turns on their `e` and carries
 `V_E`, another turns on their `g` and carries `V_A`; only the group sum puts `V_P` in that slot,
@@ -525,8 +525,8 @@ A group's sum reports a product only when there honestly is one, and says which 
 `"aligned"` (members agree on every factor but one, so the sum is the common factors with that slot
 summed — an exact chain-ordered product), `"factored"` (`sp.factor` is a single product, but with no
 chain order to report), or `"none"` (report the sum, claim nothing). **Every product is verified
-against the sum before being returned**, because a plausible-looking factorisation that is wrong is
-precisely the failure this view exists to remove. A summed slot is parenthesised, for the same
+against the sum before being returned**, because a plausible-looking factorization that is wrong is
+precisely the failure this view exists to remove. A summed slot is parenthesized, for the same
 reason.
 
 **Two method notes, both learned the hard way, both likely to recur.**
@@ -614,7 +614,7 @@ become unreadable; there is a test. Both back ends share the pass so they cannot
 
 **Layout**: explicit coordinates are the reliable path and what pedigrees should use
 (`pedigree_layout` takes a generation per individual). The layered auto fallback exists so an
-arbitrary model renders at all — its bar is "legible and correct", and it does one barycentre pass
+arbitrary model renders at all — its bar is "legible and correct", and it does one barycenter pass
 to cut edge crossings. Do not sink time into making it beautiful.
 
 **Dependencies.** The TikZ output needs `tikz` with `shapes.geometric` (latent ellipse) and
@@ -628,7 +628,7 @@ load `arrows.meta`.
 infrastructure update, so `to_standalone` defaults to `article` with the page sized to the drawing.
 
 Two environment gotchas worth keeping: a raw `#RRGGBB` in TikZ trips `Illegal parameter number`
-(`#` is a TeX special), so colours are emitted as `\definecolor` declarations; and `write_pdf`
+(`#` is a TeX special), so colors are emitted as `\definecolor` declarations; and `write_pdf`
 calls `pdflatex` directly rather than `latexmk`, since the system perl on compute nodes is
 incomplete. **Verify a compile by `grep -c '^!' file.log`, not by whether a PDF appeared** —
 `-interaction=nonstopmode` writes one anyway after a hard error, and `write_pdf` checks the error
@@ -711,7 +711,7 @@ invisible, and the writeup's boxed forms come back.
 `mu_t = rho_y/V_P(t)` is recomputed per generation, and `V_A(t)`/`V_P(t)` are carried as
 **per-generation symbols** so each coefficient stays one ratio however deep the pedigree goes. That
 also makes the indexing visible in the rendered figure — the two co-paths in
-[examples/figures/am_pedigree.pdf](examples/figures/am_pedigree.pdf) are labelled `rho_y/(V_A0+V_E)` and
+[examples/figures/am_pedigree.pdf](examples/figures/am_pedigree.pdf) are labeled `rho_y/(V_A0+V_E)` and
 `rho_y/(V_A1+V_E)`.
 
 `V_K` is **held constant** at `V_A(0)/2` — an explicit `AMParameters` field, not an assumption. That
@@ -789,9 +789,9 @@ A naive tracer will not terminate or will silently truncate. Finite-generation u
 terminates by construction; equilibrium must come from an **explicit fixed-point solve**,
 never from "unroll a lot". A tracer must fail loudly rather than truncate.
 
-**Ask for the entry, do not build the matrix.** With co-paths, materialising the whole `Sigma` pays
+**Ask for the entry, do not build the matrix.** With co-paths, materializing the whole `Sigma` pays
 an `O(n^2)` outer product per co-path sequence while a single entry pays `O(1)` — a 300× difference
-at five generations. `RAMEngine.cov` computes the entry directly and never materialises `Sigma` when
+at five generations. `RAMEngine.cov` computes the entry directly and never materializes `Sigma` when
 co-paths are present. `sigma()` is still the primary object; it is just the wrong tool at depth.
 
 **Symbolic blowup.** sympy expressions grow fast with pedigree depth. Simplify deliberately
