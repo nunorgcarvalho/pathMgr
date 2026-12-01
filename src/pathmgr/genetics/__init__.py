@@ -9,6 +9,8 @@ this package imports from :mod:`pathmgr.core`, never the reverse, and no genetic
 - :mod:`.am`           -- assortative-mating dynamics and the equilibrium fixed point
 - :mod:`.relatives`    -- covariance between relatives AT equilibrium (writeup section 2.3)
 - :mod:`.closed_forms` -- the writeup's own closed forms, kept independent of the engine
+- :mod:`.records`, :mod:`.plan`, :mod:`.exprtree` -- the shared check-result record writer,
+  compiled-plan reader and expression-tree-to-sympy conversion (integration with psgs)
 """
 
 from .alleles import AlleleMotif, allele_motif

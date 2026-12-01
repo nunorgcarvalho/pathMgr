@@ -1,0 +1,169 @@
+"""Reader for the compiled plan (``psgs.plan/1``, integration design section 5.7).
+
+The plan is plain JSON written by the psgs ``check compile`` command. This module reads it
+without importing popstatgensim, keeping only what pathMgr needs: the symbols with their
+``pathmgr`` bindings, the scenarios, and the claims with both sides as expression trees
+(see :mod:`.exprtree`). Unknown extra keys are kept in ``raw`` and otherwise ignored, so
+the format may grow without breaking this reader.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SCHEMA = "psgs.plan/1"
+
+
+class PlanError(ValueError):
+    """A compiled plan that does not follow the format."""
+
+
+@dataclass(frozen=True)
+class PlanSymbol:
+    """A document symbol: its id, LaTeX template, indices and per-tool bindings."""
+
+    id: str
+    tex: str = ""
+    indices: dict = field(default_factory=dict)
+    bindings: dict = field(default_factory=dict)
+    on: dict = field(default_factory=dict)
+
+    @property
+    def pathmgr(self) -> dict | None:
+        """The ``pathmgr`` binding (e.g. ``{"symbol": "V_A", "generation": "t"}``), or None."""
+        return self.bindings.get("pathmgr")
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """A named scenario; ``spec`` is everything but the name (``kind``, ``profiles``, ...).
+
+    Kinds in the plan: ``simulation``, ``pedigree``; design section 7 also names
+    ``path_model`` for pathMgr's own scenarios (open question with the coordinator).
+    """
+
+    name: str
+    spec: dict
+
+    @property
+    def kind(self) -> str | None:
+        return self.spec.get("kind")
+
+
+@dataclass(frozen=True)
+class Claim:
+    """A claim item. ``lhs`` and ``rhs`` are expression trees (JSON dicts)."""
+
+    label: str
+    relation: str
+    lhs: dict
+    rhs: dict
+    position: int | None = None
+    section: str | None = None
+    quote: str | None = None
+    for_: dict = field(default_factory=dict)
+    scenarios: tuple = ()
+    in_force: tuple = ()
+    rests_on: tuple = ()
+    methods: tuple = ()
+    tolerance: dict = field(default_factory=dict)
+    scope_as_of: Any = None
+    claim_kind: str | None = None      # quantitative | qualitative
+    options: dict = field(default_factory=dict)   # opaque: aggregate, mode, ...
+    raw: dict = field(default_factory=dict, compare=False, repr=False)
+
+    def in_force_ids(self, status: str = "active") -> list[str]:
+        """Ids of the assumptions in force with the given status (active | todo | skip).
+
+        The compile step computes this; pathMgr never recomputes scope.
+        """
+        return [a["id"] for a in self.in_force if a.get("status") == status]
+
+    @property
+    def symbolic(self) -> bool:
+        return "symbolic" in self.methods
+
+
+@dataclass(frozen=True)
+class Plan:
+    document: dict
+    conventions: dict
+    symbols: dict          # id -> PlanSymbol
+    scenarios: dict        # name -> Scenario
+    items: tuple           # every item, in document order, as raw dicts
+    claims: tuple          # Claim objects, in document order
+    raw: dict = field(default_factory=dict, compare=False, repr=False)
+
+    def symbolic_claims(self) -> list[Claim]:
+        """The claims that list ``symbolic`` among their methods."""
+        return [c for c in self.claims if c.symbolic]
+
+    def claim(self, label: str) -> Claim:
+        for c in self.claims:
+            if c.label == label:
+                return c
+        raise KeyError(label)
+
+
+def _need(d: dict, key: str, where: str) -> Any:
+    if key not in d:
+        raise PlanError(f"{where}: missing required key {key!r}")
+    return d[key]
+
+
+def _parse_claim(item: dict) -> Claim:
+    label = item.get("label") or item.get("id") or item.get("quote", "?")
+    where = f"claim {label!r}"
+    return Claim(
+        label=label,
+        relation=_need(item, "relation", where),
+        lhs=_need(item, "lhs", where),
+        rhs=_need(item, "rhs", where),
+        position=item.get("position"),
+        section=item.get("section"),
+        quote=item.get("quote"),
+        for_=dict(item.get("for") or {}),
+        scenarios=tuple(item.get("scenarios") or ()),
+        in_force=tuple(item.get("in_force") or ()),
+        rests_on=tuple(item.get("rests_on") or ()),
+        methods=tuple(item.get("methods") or ()),
+        tolerance=dict(item.get("tolerance") or {}),
+        scope_as_of=item.get("scope_as_of"),
+        claim_kind=item.get("claim_kind"),
+        options=dict(item.get("options") or {}),
+        raw=item,
+    )
+
+
+def plan_from_dict(d: dict) -> Plan:
+    if d.get("schema") != SCHEMA:
+        raise PlanError(f"expected schema {SCHEMA!r}, got {d.get('schema')!r}")
+    symbols = {}
+    for s in d.get("symbols") or ():
+        sym = PlanSymbol(
+            id=_need(s, "id", "symbol"), tex=s.get("tex", ""),
+            indices=dict(s.get("indices") or {}), bindings=dict(s.get("bindings") or {}),
+            on=dict(s.get("on") or {}),
+        )
+        if sym.id in symbols:
+            raise PlanError(f"duplicate symbol id {sym.id!r}")
+        symbols[sym.id] = sym
+    scenarios = {n: Scenario(n, dict(v)) for n, v in (d.get("scenarios") or {}).items()}
+    items = tuple(d.get("items") or ())
+    claims = tuple(_parse_claim(i) for i in items if i.get("kind") == "claim")
+    labels = [c.label for c in claims]
+    if len(set(labels)) != len(labels):
+        raise PlanError("duplicate claim labels")
+    return Plan(
+        document=dict(d.get("document") or {}), conventions=dict(d.get("conventions") or {}),
+        symbols=symbols, scenarios=scenarios, items=items, claims=claims, raw=d,
+    )
+
+
+def load_plan(path: str | Path) -> Plan:
+    """Read a compiled plan JSON file."""
+    with open(path, encoding="utf-8") as fh:
+        return plan_from_dict(json.load(fh))

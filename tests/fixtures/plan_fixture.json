@@ -1,0 +1,31 @@
+{"schema": "psgs.plan/1",
+ "document": {"path": "relative_covariance.tex", "digest": "0000", "psgw_commit": "abc1234"},
+ "conventions": {"V_A0": "genic", "rho_y": "measured"},
+ "symbols": [
+  {"id": "rho_g_t", "tex": "\\rhogt", "bindings": {"psgs": "corr(g[i], g[j]; pairs=mates)", "pathmgr": {"symbol": "rho_g", "generation": "t"}}, "on": {"generation": "t"}},
+  {"id": "rho_y", "tex": "\\rho_y", "bindings": {"psgs": "corr(y[i], y[j]; pairs=mates)", "pathmgr": {"symbol": "rho_y"}}},
+  {"id": "V_A", "tex": "\\VAt", "bindings": {"psgs": "var(g)", "pathmgr": {"symbol": "V_A", "generation": "t"}}, "on": {"generation": "t"}},
+  {"id": "V_Y", "tex": "\\VYt", "bindings": {"psgs": "var(y)", "pathmgr": {"symbol": "V_Y", "generation": "t"}}, "on": {"generation": "t"}},
+  {"id": "N_e", "tex": "N_e", "bindings": {"psgs": "N_e"}}
+ ],
+ "scenarios": {"am_from_rm": {"kind": "path_model", "family": "g_level", "stage": "unrolled",
+   "pedigree": {"relation": "parent_offspring"}, "mating": {"copath": {"on": "y", "correlation": "rho_y"}}, "generations": 1}},
+ "items": [
+  {"position": 1, "section": "1", "kind": "assumption", "assumption_kind": "assumption", "label": "Primary-AM", "anchor": {"kind": "box", "value": "Primary-AM"}, "statement": "Mating is assortative on y.", "start": 1, "ends": {"kind": "never"}, "expect": {"am_from_rm": "holds"}},
+  {"position": 2, "section": "1", "kind": "claim", "label": "eq:rhog-t", "relation": "=",
+   "lhs": {"type": "sym", "name": "rho_g", "indices": {"t": "t"}},
+   "rhs": {"type": "op", "op": "mul", "args": [
+     {"type": "sym", "name": "rho_y"},
+     {"type": "op", "op": "div", "args": [{"type": "sym", "name": "V_A", "indices": {"t": "t"}}, {"type": "sym", "name": "V_Y", "indices": {"t": "t"}}]}]},
+   "for": {"t": "generations"}, "scenarios": ["am_from_rm"],
+   "in_force": [{"id": "Primary-AM", "status": "active"}],
+   "rests_on": ["GE-indep-within", "Constant-fitness", "Primary-AM", "I5"],
+   "methods": ["simulation", "symbolic"], "tolerance": {"abs": 0.005}, "claim_kind": "quantitative", "scope_as_of": 2, "options": {"aggregate": "mean"}},
+  {"position": 3, "section": "2", "kind": "claim", "label": "q:std-var", "relation": "=",
+   "quote": "Standardized alleles always have a variance of 1/2.",
+   "lhs": {"type": "stat", "stat": "var", "args": [{"type": "sym", "name": "x_std"}], "options": {"by": "site"}},
+   "rhs": {"type": "num", "value": 0.5}, "methods": ["simulation"]},
+  {"position": 4, "section": "2", "kind": "claim", "label": "eq:sqrt", "relation": "=",
+   "lhs": {"type": "op", "op": "sqrt", "args": [{"type": "op", "op": "pow", "args": [{"type": "sym", "name": "a"}, {"type": "num", "value": 2}]}]},
+   "rhs": {"type": "sym", "name": "a"}, "methods": ["symbolic"]}
+ ]}
