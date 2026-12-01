@@ -1,5 +1,8 @@
 """Reader for the compiled plan (``psgs.plan/1``, integration design section 5.7).
 
+The symbol table has one entry per id; an older plan has one entry per template, and entries of
+one id are merged (a reader fails only when their bindings differ).
+
 The plan is plain JSON written by the psgs ``check compile`` command. This module reads it
 without importing popstatgensim, keeping only what pathMgr needs: the symbols with their
 ``pathmgr`` bindings, the scenarios, and the claims with both sides as expression trees
@@ -26,7 +29,7 @@ class PlanSymbol:
     """A document symbol: its id, LaTeX template, indices and per-tool bindings."""
 
     id: str
-    tex: str = ""
+    tex: Any = ""     # a LaTeX template, or the list of the id's templates (design 5.7)
     indices: dict = field(default_factory=dict)
     bindings: dict = field(default_factory=dict)
     on: dict = field(default_factory=dict)
@@ -35,6 +38,63 @@ class PlanSymbol:
     def pathmgr(self) -> dict | None:
         """The ``pathmgr`` binding (e.g. ``{"symbol": "V_A", "generation": "t"}``), or None."""
         return self.bindings.get("pathmgr")
+
+
+@dataclass(frozen=True)
+class GenerationRef:
+    """How a ``{"symbol": ..., "generation": ...}`` binding names a generation (design section 7).
+
+    ``kind`` is ``"time"`` (a number: that generation in document time, ``value`` an int),
+    ``"letter"`` (a string: one of the symbol's index letters, ``value`` the letter) or ``"eq"``
+    (equilibrium).
+    """
+
+    kind: str
+    value: Any = None
+
+
+def generation_ref(binding: dict | None) -> GenerationRef | None:
+    """The generation a ``symbol`` binding refers to, or None when it names none."""
+    if not binding or binding.get("generation") is None:
+        return None
+    g = binding["generation"]
+    if isinstance(g, bool):
+        raise PlanError(f"binding {binding!r}: generation must be a number or a string")
+    if isinstance(g, float) and g == int(g):
+        g = int(g)
+    if isinstance(g, int):
+        return GenerationRef("time", g)
+    if isinstance(g, str):
+        return GenerationRef("eq") if g == "eq" else GenerationRef("letter", g)
+    raise PlanError(f"binding {binding!r}: generation must be a number or a string")
+
+
+def _as_list(tex: Any) -> list:
+    if isinstance(tex, (list, tuple)):
+        return list(tex)
+    return [tex] if tex not in (None, "") else []
+
+
+def _merge_symbol(a: "PlanSymbol", b: "PlanSymbol") -> "PlanSymbol":
+    """Merge two entries of one id (an older plan has one entry per template).
+
+    The id's templates are collected; the index types are united (a letter must keep its type);
+    the bindings must be equal, else the plan is inconsistent about the symbol.
+    """
+    if a.bindings != b.bindings:
+        raise PlanError(
+            f"duplicate symbol id {a.id!r} with different bindings: {a.bindings!r} and {b.bindings!r}"
+        )
+    indices = dict(a.indices)
+    for letter, kind in b.indices.items():
+        if indices.setdefault(letter, kind) != kind:
+            raise PlanError(
+                f"symbol {a.id!r}: index letter {letter!r} is {indices[letter]!r} in one entry "
+                f"and {kind!r} in another"
+            )
+    tex = list(dict.fromkeys([*_as_list(a.tex), *_as_list(b.tex)]))
+    return PlanSymbol(id=a.id, tex=tex[0] if len(tex) == 1 else tex, indices=indices,
+                      bindings=dict(a.bindings), on=dict(a.on or b.on))
 
 
 SCENARIO_KINDS = ("simulation", "pedigree", "path_model")
@@ -195,9 +255,7 @@ def plan_from_dict(d: dict) -> Plan:
             indices=dict(s.get("indices") or {}), bindings=dict(s.get("bindings") or {}),
             on=dict(s.get("on") or {}),
         )
-        if sym.id in symbols:
-            raise PlanError(f"duplicate symbol id {sym.id!r}")
-        symbols[sym.id] = sym
+        symbols[sym.id] = _merge_symbol(symbols[sym.id], sym) if sym.id in symbols else sym
     scenarios = {n: _parse_scenario(n, v) for n, v in (d.get("scenarios") or {}).items()}
     items = tuple(d.get("items") or ())
     claims = tuple(_parse_claim(i) for i in items if i.get("kind") == "claim")

@@ -9,7 +9,7 @@ import sympy as sp
 
 from pathmgr.genetics import path_model as pmod
 from pathmgr.genetics.closed_forms import MatingChain, PathProperties, cov_genetic, cov_phenotypic
-from pathmgr.genetics.exprtree import Unsupported
+from pathmgr.genetics.exprtree import OutsideModel, Unsupported
 from pathmgr.genetics.path_model import CannotBuild, PathModelError, build_path_model, pedigree_from_spec
 from pathmgr.genetics.plan import PlanSymbol, load_plan, plan_from_dict
 from pathmgr.genetics.relation_pedigrees import (
@@ -51,7 +51,7 @@ SYMBOLS = {
     "g": PlanSymbol("g", indices={"i": "individual"}, bindings={"pathmgr": {"node": "g"}}),
     "y": PlanSymbol("y", indices={"i": "individual"}, bindings={"pathmgr": {"node": "y"}}),
     "x_allele": PlanSymbol("x_allele", indices={"u": "origin", "i": "individual", "k": "site"},
-                           bindings={"pathmgr": {"node": "z"}}),
+                           bindings={"pathmgr": {"node": "x_allele"}}),
     "beta": PlanSymbol("beta", indices={"k": "site"}, bindings={"pathmgr": {"symbol": "beta_k"}}),
     "V_A": PlanSymbol("V_A", bindings={"pathmgr": {"symbol": "V_A", "generation": "t"}}),
     "V_A0": PlanSymbol("V_A0", bindings={"pathmgr": {"symbol": "V_A0"}}),
@@ -225,7 +225,9 @@ def test_hold_mu_is_a_different_model():
 def test_equilibrium_symbols_are_stationary():
     m = build_path_model(spec(stage="equilibrium"))
     V_A, V_E, rho_y = m.symbol("V_A"), m.symbol("V_E"), m.symbol("rho_y")
-    assert m.symbol("V_A", 5) == V_A
+    assert m.symbol("V_A", "eq") == V_A
+    with pytest.raises(OutsideModel, match="only 'eq'"):
+        m.symbol("V_A", 5)  # an equilibrium model contains no document time
     assert sp.simplify(m.var("g_child") - V_A) == 0  # the self-consistency that earns the name
     assert sp.simplify(m.symbol("V_A0") - V_A * (1 - rho_y * V_A / (V_A + V_E))) == 0
     with pytest.raises(PathModelError):
@@ -342,10 +344,15 @@ def test_allele_motif_builds_and_sums_over_sites():
     # the first-generation parent-offspring covariance, as in R63, from the alleles up
     lhs = m.to_sympy(stat("cov", sym("g", i="o"), sym("g", i="m")), SYMBOLS)
     assert sp.simplify(lhs - (V_A / 2 + rho_y * V_A**2 / (V_A + V_E) / 2)) == 0
-    # an allele node needs the symbol's individual, origin and site indices
-    z = m.to_sympy(stat("var", sym("x_allele", u="m", i="p", k="1")), SYMBOLS)
-    assert sp.simplify(z - sp.Rational(1, 2)) == 0
-    assert m.symbol("beta_2") == m.built.betas[2]
+    # an allele node needs the symbol's individual, origin and site indices; sites count from 1.
+    # The motif's alleles are standardized, so a claim about alleles is not evaluated on it ...
+    with pytest.raises(Unsupported, match="standardized"):
+        m.to_sympy(stat("var", sym("x_allele", u="m", i="p", k="1")), SYMBOLS)
+    # ... but the adapter's node map is the same, and its alleles have variance 1/2
+    z = m.node_expr("x_allele", "p", site=1, origin="m")
+    assert z == sp.Symbol("node::z_mat_p_0")
+    assert sp.simplify(m.cov("z_mat_p_0", "z_mat_p_0") - sp.Rational(1, 2)) == 0
+    assert m.symbol("beta_3") == m.built.betas[2]
 
 
 def test_a_site_sum_is_not_applicable_in_a_g_level_model():

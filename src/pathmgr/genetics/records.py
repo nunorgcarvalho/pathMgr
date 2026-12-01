@@ -25,7 +25,7 @@ CHECKS = frozenset({"structural", "derived", "sensitivity"})
 
 # Optional fields: written only when set, in this order after the required ones.
 _OPTIONAL = (
-    "scenario", "profile", "flags", "diagnosis", "reason", "lhs", "rhs", "deviation",
+    "scenario", "profile", "flags", "diagnosis", "instance", "reason", "lhs", "rhs", "deviation",
     "se", "z", "tolerance", "band", "confidence_z", "replicates", "replicates_needed",
     "error_scale", "because", "sweep", "in_force", "rests_on",
     "table", "figure", "messages", "provenance",
@@ -46,6 +46,8 @@ class CheckResult:
     ``band`` is the half-width it came to (a number, or a list over the rows of ``table``).
     ``because`` (a structural result's reasons), ``error_scale``, ``replicates_needed`` and
     ``sweep`` are carried for the shared shape; the symbolic method leaves them unset.
+    ``instance`` is the values of the claim's index letters at which the model evaluated it
+    (``{"t": [0], "k": [1, 2]}``, design section 7).
     ``lhs``, ``rhs`` and ``deviation`` may be numbers or, for symbolic results, strings of
     the exact expression (the difference attached to a ``violated`` verdict).
     """
@@ -58,6 +60,7 @@ class CheckResult:
     profile: str | None = None
     flags: list = field(default_factory=list)
     diagnosis: str | None = None
+    instance: dict | None = None
     reason: str | None = None
     lhs: Any = None
     rhs: Any = None

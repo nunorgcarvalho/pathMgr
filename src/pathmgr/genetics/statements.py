@@ -14,11 +14,14 @@ For one claim on one ``path_model`` scenario:
 1. The model is built from the scenario's spec (:func:`~.path_model.build_path_model`). A spec
    pathMgr cannot build (:class:`~.path_model.CannotBuild`) is ``not_applicable`` with that
    message; a malformed spec is ``error``.
-2. The claim's ``for`` letters that range over an index set the model has (``generations``,
-   ``sites``, ``individuals``, ``origins``) are looped over; each combination is one *element*.
-   Other ``for`` entries (a pair or relation set) name what the compile step already expanded
-   into the scenario, and are not looped. A set the model does not have (sites in a ``g_level``
-   model) makes the claim ``not_applicable`` with the model's reason.
+2. The claim's ``for`` letters that range over generations, sites or origins are looped over;
+   each combination is one *instance*, evaluated if the model contains it and skipped if not
+   (a generation after its last, a site it lacks, a generation the claim's ``on`` dates
+   elsewhere than the model's individuals), and the record's ``instance`` lists the values that
+   were evaluated. A claim none of whose instances the model contains is ``not_applicable``,
+   as is one that loops over a set the model has none of (sites in a ``g_level`` model).
+   Individual letters are not looped: the scenario's ``individuals`` map them, and a pair
+   or relation set names what the compile step already expanded into the scenario.
 3. Both sides are converted to sympy with the model's own symbols and nodes
    (:meth:`~.path_model.PathModel.to_sympy`); anything outside second moments, a symbol with no
    ``pathmgr`` binding, a conditional statistic and so on raises
@@ -57,8 +60,8 @@ from typing import Any, Iterable
 
 import sympy as sp
 
-from .exprtree import ExprError, Unsupported, to_sympy
-from .path_model import _NODE, PathModel, PathModelError, build_path_model
+from .exprtree import ExprError, OutsideModel, Unsupported
+from .path_model import PathModel, PathModelError, _evaluated_generation, build_path_model
 from .plan import Claim, Plan, load_plan
 from .records import CheckResult, claim_subject, write_results
 
@@ -236,7 +239,8 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
 
     sc = plan.scenarios[scenario]
     pm = build_path_model(sc.spec_for(), plan.scenarios)
-    elements = _elements(pm, claim)
+    letters, elements = _elements(pm, claim)
+    on = ((claim.options or {}).get("on") or {}).get("generation")
     tolerance = _tolerance(plan, claim, messages) if approx else None
     if approx and not pm.parameters and not pm.numeric_build:
         raise _NotApplicable(
@@ -249,10 +253,19 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
     shown: dict[str, Any] = {}
     neglected = False
     deviations: list[float] = []
+    evaluated: list[dict] = []
+    skipped: list[str] = []
     for env in elements:
         seen: list[tuple[str, str, str]] = []
-        lhs = _convert(pm, claim.lhs, plan, env, seen)
-        rhs = _convert(pm, claim.rhs, plan, env, seen)
+        try:
+            lhs = _convert(pm, claim.lhs, plan, env, seen, on)
+            date = pm.last_date
+            rhs = _convert(pm, claim.rhs, plan, env, seen, on)
+            _check_date(pm, on, env, date, pm.last_date)
+        except OutsideModel as why:
+            skipped.append(f"{_env_label(env) or 'the claim'}: {why}")
+            continue
+        evaluated.append(env)
         diff = sp.factor(pm.reduce(lhs - rhs))
         zero = sp.simplify(diff) == 0
         label = _env_label(env)
@@ -283,8 +296,17 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
         shown = {"lhs": lhs, "rhs": rhs, "diff": diff}
         rows.extend(_decomposition(pm, seen, env))
 
+    if not evaluated:
+        raise _NotApplicable(
+            "the path model contains none of the claim's instances"
+            + (f" ({', '.join(letters)})" if letters else "") + "; " + "; ".join(dict.fromkeys(skipped[:3]))
+        )
     fields: dict[str, Any] = {"table": rows, "flags": [], "messages": []}
-    single = len(elements) == 1 and not elements[0]
+    if letters:
+        fields["instance"] = {k: list(dict.fromkeys(env[k] for env in evaluated)) for k in letters}
+        if skipped:
+            fields["messages"].append("instances outside the model, not evaluated: " + "; ".join(skipped[:6]))
+    single = len(evaluated) == 1 and not evaluated[0]
     if exact:
         if worst == "holds":
             fields["flags"].append("identity")
@@ -333,49 +355,72 @@ def _outside_basis(pm: PathModel, diff) -> list[str]:
     return sorted(s.name for s in diff.free_symbols if s.name not in allowed)
 
 
-# -- elements: the claim's for-letters ---------------------------------------------------
-def _elements(pm: PathModel, claim: Claim) -> list[dict]:
-    """The bindings of the claim's ``for`` letters to loop over (one empty binding if none)."""
-    sets = pm.index_sets()
-    letters: list[tuple[str, list]] = []
+# -- instances: the claim's for-letters ----------------------------------------------------
+def _generation_filter(claim: Claim):
+    """The generations the claim's ``generations`` option allows (a list or ``{from, to}``), or None."""
+    g = (claim.options or {}).get("generations")
+    if isinstance(g, (list, tuple)):
+        return lambda v: not isinstance(v, int) or v in g
+    if isinstance(g, dict):
+        lo, hi = g.get("from"), g.get("to")
+        return lambda v: not isinstance(v, int) or ((lo is None or v >= lo) and (hi is None or v <= hi))
+    return None
+
+
+def _elements(pm: PathModel, claim: Claim) -> tuple[list[str], list[dict]]:
+    """The claim's ``for`` letters that are looped over, and each combination of their values.
+
+    Generations, sites and origins are looped over the model's own sets; an individual letter is
+    mapped by the scenario (a pair or relation set was expanded by the compile step), so it is
+    not. The combinations include ones the model may not contain; the caller skips those.
+    """
+    sets = {"generation": pm.model_generations, "site": pm.model_sites, "origin": pm.model_origins}
+    allowed = _generation_filter(claim)
+    names: list[str] = []
+    values: list[list] = []
     for letter, type_name in claim.for_.items():
         kind = _SET_TYPES.get(str(type_name))
-        if kind is None or not _LETTER.match(str(letter)):
-            continue  # a pair or relation set: expanded into the scenario by the compile step
-        values = sets.get(kind)
-        if isinstance(values, str):
-            raise Unsupported(values)
-        letters.append((letter, list(values)))
-    if not letters:
-        return [{}]
-    names = [n for n, _ in letters]
-    return [dict(zip(names, combo)) for combo in itertools.product(*(v for _, v in letters))]
+        if kind not in sets or not _LETTER.match(str(letter)):
+            continue
+        elements = sets[kind]()
+        if isinstance(elements, str):
+            raise Unsupported(elements)
+        if kind == "generation" and allowed is not None:
+            elements = [v for v in elements if allowed(v)]
+        names.append(letter)
+        values.append(list(elements))
+    if not names:
+        return [], [{}]
+    return names, [dict(zip(names, combo)) for combo in itertools.product(*values)]
+
+
+def _check_date(pm: PathModel, on: Any, env: dict, *dates: int | None) -> None:
+    """The claim is measured at ``on`` (document time); the model's individuals must be there."""
+    if on is None or pm.stationary and not pm.random_mating:
+        return
+    where = _evaluated_generation(on, env)
+    known = [d for d in dates if d is not None]
+    if isinstance(where, int) and known and where != max(known):
+        raise OutsideModel(
+            f"the claim is measured at generation {where}, and the model's individuals are at "
+            f"generation {max(known)}"
+        )
 
 
 def _env_label(env: dict) -> str:
     return ", ".join(f"{k}={v}" for k, v in env.items())
 
 
-def _convert(pm: PathModel, tree: dict, plan: Plan, env: dict, seen: list) -> sp.Expr:
+def _convert(pm: PathModel, tree: dict, plan: Plan, env: dict, seen: list, on: Any = None) -> sp.Expr:
     """``tree`` as a sympy expression, noting each cov or var of two single nodes in ``seen``."""
-    base = pm.stat_resolver()
 
-    def stat(kind: str, args: list, options: dict) -> sp.Expr:
-        nodes = []
-        for a in args:
-            gens = [s for s in a.free_symbols if s.name.startswith(_NODE)]
-            nodes.append(gens[0].name[len(_NODE):] if len(gens) == 1 and a == gens[0] else None)
+    def observe(kind: str, nodes: list) -> None:
         if kind in ("cov", "var") and None not in nodes and len(nodes) == (2 if kind == "cov" else 1):
             pair = (kind, nodes[0], nodes[-1])
             if pair not in seen:
                 seen.append(pair)
-        return base(kind, args, options)
 
-    expr = to_sympy(tree, symbol=pm.symbol_resolver(plan.symbols), stat=stat, env=env,
-                    index_sets=pm.index_sets())
-    if any(s.name.startswith(_NODE) for s in expr.free_symbols):
-        raise Unsupported("a model node used outside a moment statistic")
-    return expr
+    return pm.convert(tree, plan.symbols, env, relation_sets=plan.raw.get("relation_sets"), on=on, observe=observe)
 
 
 # -- tolerance -------------------------------------------------------------------------------

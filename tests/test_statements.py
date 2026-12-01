@@ -102,11 +102,13 @@ def test_a_for_letter_loops_over_generations():
     good = claim("rhog", sym("rho_g", t="t"), rhs, **{"for": {"t": "generations"}})
     r = only(check_plan(make_plan(good, generations_before=2)))
     assert r["verdict"] == "holds"
-    assert [row["element"] for row in r["table"]] == ["t=0", "t=1", "t=2"] or len(r["table"]) >= 3
+    # the pedigree's founders are at document time generations_before; its child one later
+    assert [row["element"] for row in r["table"] if "element" in row][:2] == ["t=2", "t=3"]
+    assert r["instance"] == {"t": [2, 3]}
     bad = claim("rhog-bad", sym("rho_g", t="t"), op("div", sym("V_A", t="t"), sym("V_Y", t="t")),
                 **{"for": {"t": "generations"}})
     r = only(check_plan(make_plan(bad, generations_before=2)))
-    assert r["verdict"] == "violated" and "t=1" in r["deviation"]
+    assert r["verdict"] == "violated" and "t=2" in r["deviation"]
 
 
 @pytest.mark.parametrize("c, reason", [

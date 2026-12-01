@@ -48,6 +48,15 @@ class Unsupported(ExprError):
     """A well-formed tree pathMgr cannot evaluate; the message is the ``not_applicable`` reason."""
 
 
+class OutsideModel(Unsupported):
+    """An index value the model does not contain (a generation past its last, a site it lacks).
+
+    The caller skips that instance of the claim and carries on with the others; only when the
+    model contains none of the claim's instances is the claim ``not_applicable``, with this
+    message as the reason.
+    """
+
+
 SymbolResolver = Callable[[str, dict, str | None, str | None], sp.Expr]  # name, indices, role, trait
 CallResolver = Callable[[str, list, dict], sp.Expr]
 StatResolver = Callable[[str, list, dict], sp.Expr]
