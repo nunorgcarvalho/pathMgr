@@ -197,3 +197,41 @@ def test_sum_without_an_index_set_is_unsupported_with_the_reason():
         to_sympy(tree, index_sets={"site": "sites exist only in family allele_motif"})
     with pytest.raises(ExprError):  # one bound only
         to_sympy({**tree, "lower": {"type": "num", "value": 1}})
+
+
+def test_amended_fields_round_trip_and_error_lines_are_skipped(tmp_path):
+    from pathmgr.genetics.records import measurement_error
+    r = CheckResult(claim_subject("a"), "violated", tolerance={"rel": 0.1}, band=[0.01, 0.02],
+                    replicates_needed=12, error_scale=0.003, because=[{"path": "x", "reason": "y"}],
+                    sweep={"parameter": {}}, table=[{"band": 0.01}])
+    d = r.to_dict()
+    keys = list(d)
+    assert keys.index("tolerance") + 1 == keys.index("band") and "nominal" not in d
+    assert CheckResult.from_dict(d).to_dict() == d
+    path = tmp_path / "r.jsonl"
+    write_results([r], path)
+    with open(path, "a") as fh:
+        fh.write(json.dumps(measurement_error("s", None, "no such quantity")) + "\n")
+    assert len(list(read_results(path))) == 1
+
+
+def test_psgs_reader_accepts_a_pathmgr_result():
+    """popstatgensim's record reader and report loader read what pathMgr writes (skipped if it
+    is not importable; set PYTHONPATH to its ``src``)."""
+    records = pytest.importorskip("popstatgensim.checks.core.records")
+    loading = pytest.importorskip("popstatgensim.checks.report.loading")
+    from pathmgr.genetics.statements import check_plan
+    out = check_plan(load_plan(FIX))
+    out.append(CheckResult(claim_subject("q"), "violated", tolerance={"abs": 0.1}, band=0.1,
+                           lhs=1.0, rhs=2.0, deviation=-1.0, replicates_needed=3))
+    for r in out:
+        d = r.to_dict()
+        back = records.CheckResult.from_dict(d)       # rejects unknown fields and bad vocabularies
+        assert back.to_dict()["verdict"] == d["verdict"] and back.band == d.get("band")
+        assert records.from_json(json.dumps(d)).subject == d["subject"]
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "results.jsonl"
+        write_results(out, path)
+        loaded, skipped = loading.load_records([path])
+    assert len(loaded) == len(out) and skipped == {"other_schema": 0, "unreadable": 0}

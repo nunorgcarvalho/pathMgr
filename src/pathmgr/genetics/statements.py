@@ -303,6 +303,9 @@ def _judge(plan: Plan, claim: Claim, scenario: str, messages: list[str]) -> tupl
             )
     else:
         fields["tolerance"] = dict(tolerance)
+        bands = [r["band"] for r in rows if "band" in r]
+        if bands:
+            fields["band"] = bands[0] if single else bands
         if deviations:
             fields["deviation"] = max(deviations, key=abs)
         if single:

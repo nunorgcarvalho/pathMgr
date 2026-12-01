@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 SCHEMA = "psgs.check_result/1"
+MEASUREMENT_ERROR_SCHEMA = "psgs.measurement_error/1"
 
 VERDICTS = frozenset(
     {"holds", "violated", "inconclusive", "by_construction", "not_applicable",
@@ -25,7 +26,8 @@ CHECKS = frozenset({"structural", "derived", "sensitivity"})
 # Optional fields: written only when set, in this order after the required ones.
 _OPTIONAL = (
     "scenario", "profile", "flags", "diagnosis", "reason", "lhs", "rhs", "deviation",
-    "se", "z", "tolerance", "confidence_z", "replicates", "in_force", "rests_on",
+    "se", "z", "tolerance", "band", "confidence_z", "replicates", "replicates_needed",
+    "error_scale", "because", "sweep", "in_force", "rests_on",
     "table", "figure", "messages", "provenance",
 )
 
@@ -40,6 +42,10 @@ class CheckResult:
 
     ``reason`` is required for ``not_applicable`` (the design says "with a reason"; the
     example record has no such field, so it is carried as ``reason``).
+    ``tolerance`` is the rule applied (``{"abs": a}``, ``{"rel": r}`` or ``{"rel": r, "of": e}``);
+    ``band`` is the half-width it came to (a number, or a list over the rows of ``table``).
+    ``because`` (a structural result's reasons), ``error_scale``, ``replicates_needed`` and
+    ``sweep`` are carried for the shared shape; the symbolic method leaves them unset.
     ``lhs``, ``rhs`` and ``deviation`` may be numbers or, for symbolic results, strings of
     the exact expression (the difference attached to a ``violated`` verdict).
     """
@@ -59,8 +65,13 @@ class CheckResult:
     se: float | None = None
     z: float | None = None
     tolerance: dict | None = None
+    band: Any = None
     confidence_z: float | None = None
     replicates: int | None = None
+    replicates_needed: int | None = None
+    error_scale: float | None = None
+    because: list = field(default_factory=list)
+    sweep: dict | None = None
     in_force: list = field(default_factory=list)
     rests_on: dict = field(default_factory=dict)
     table: list = field(default_factory=list)
@@ -114,6 +125,11 @@ def claim_subject(claim_id: str) -> dict:
     return {"type": "claim", "id": claim_id}
 
 
+def measurement_error(study: str, id: str | None, error: str) -> dict:
+    """An error line (``psgs.measurement_error/1``): a request that could not be served."""
+    return {"schema": MEASUREMENT_ERROR_SCHEMA, "study": study, "id": id, "error": error}
+
+
 def dumps(result: CheckResult | dict) -> str:
     """One record as a single JSON line (no trailing newline)."""
     d = result.to_dict() if isinstance(result, CheckResult) else CheckResult.from_dict(result).to_dict()
@@ -134,5 +150,9 @@ def read_results(path: str | Path) -> Iterator[CheckResult]:
     """Read a JSON-lines file of records back, validating each."""
     with open(path, encoding="utf-8") as fh:
         for line in fh:
-            if line.strip():
-                yield CheckResult.from_dict(json.loads(line))
+            if not line.strip():
+                continue
+            d = json.loads(line)
+            if d.get("schema") == MEASUREMENT_ERROR_SCHEMA:  # an error line, not a result
+                continue
+            yield CheckResult.from_dict(d)

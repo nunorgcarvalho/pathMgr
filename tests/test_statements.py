@@ -161,6 +161,8 @@ def test_approximation_within_tolerance_holds_and_reports_the_neglected_term():
     assert r["deviation"] == pytest.approx(0.05) and r["tolerance"] == {"abs": 0.06}
     assert any("neglected term" in m for m in r.get("messages", []))
     assert r["table"][0]["neglected_term"] != "0"
+    # the amended record: ``tolerance`` is the rule, ``band`` the half-width it came to
+    assert r["band"] == pytest.approx(0.06) == r["table"][0]["band"]
 
 
 def test_approximation_outside_tolerance_is_violated():
