@@ -66,9 +66,14 @@ from dataclasses import dataclass, field
 import sympy as sp
 
 from ..core.model import Model
+from ..core.ram import RAMEngine
 from ..core.units import Units
 
-__all__ = ["AlleleMotif", "allele_motif"]
+__all__ = ["ALLELE_SCALES", "AlleleMotif", "allele_motif"]
+
+#: ``standardized``: every founder allele has variance 1/2 (a founder genotype has variance 1);
+#: ``unstandardized``: centered alleles of variance ``p_k q_k``, the document's scale
+ALLELE_SCALES = ("standardized", "unstandardized")
 
 
 @dataclass
@@ -84,21 +89,50 @@ class AlleleMotif:
     betas: tuple[sp.Expr, ...]
     rho_y: sp.Expr
     V_E: sp.Expr
-    founders: tuple[str, str] = ("m", "p")
+    founders: tuple[str, ...] = ("m", "p")
     children: tuple[str, ...] = ("o",)
+    #: ``"standardized"`` or ``"unstandardized"`` (see :data:`ALLELE_SCALES`)
+    alleles: str = "standardized"
+    #: per-variant allele frequencies ``p_k`` and ``q_k = 1 - p_k``; empty when standardized
+    p: tuple[sp.Expr, ...] = ()
+    q: tuple[sp.Expr, ...] = ()
+    #: per-variant variance of one allele: ``p_k q_k``, or 1/2 when standardized
+    allele_variances: tuple[sp.Expr, ...] = ()
+    #: every non-founder's ``(maternal, paternal)`` parents
+    parents: dict[str, tuple[str, str]] = field(default_factory=dict)
+    #: every individual's generation: founders 0, their children 1, ...
+    generation: dict[str, int] = field(default_factory=dict)
+    #: the matings, ``(maternal, paternal)``, in generation order
+    couples: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.allele_variances:
+            self.allele_variances = tuple(sp.Rational(1, 2) for _ in self.betas)
+        if not self.generation:
+            self.generation = {**{w: 0 for w in self.founders}, **{c: 1 for c in self.children}}
+        if not self.parents:
+            self.parents = {c: (self.founders[0], self.founders[1]) for c in self.children}
+        if not self.couples:
+            self.couples = ((self.founders[0], self.founders[1]),)
 
     @property
     def n_variants(self) -> int:
         return len(self.betas)
 
     @property
-    def V_A(self) -> sp.Expr:
-        """Base-population additive variance, ``sum_k beta_k^2``.
+    def n_generations(self) -> int:
+        """Generations of offspring below the founders (1: founders and their children)."""
+        return max(self.generation.values())
 
-        Exact, not an approximation: founder genotypes have variance 1 by construction
-        (two alleles of variance 1/2, uncorrelated), and the founders are in linkage equilibrium.
+    @property
+    def V_A(self) -> sp.Expr:
+        """Base-population additive variance, ``sum_k 2 a_k beta_k^2`` with ``a_k`` one allele's variance.
+
+        ``sum_k 2 p_k q_k beta_k^2`` on the document's scale, ``sum_k beta_k^2`` standardized.
+        Exact, not an approximation: a founder's two alleles are uncorrelated and the founders
+        are in linkage equilibrium.
         """
-        return sp.Add(*[b**2 for b in self.betas])
+        return sp.Add(*[2 * a * b**2 for a, b in zip(self.allele_variances, self.betas)])
 
     @property
     def V_P(self) -> sp.Expr:
@@ -107,12 +141,12 @@ class AlleleMotif:
 
     @property
     def rho_g(self) -> sp.Expr:
-        """``rho_y V_A / V_P`` -- the induced genetic correlation between partners."""
+        """``rho_y V_A / V_P`` -- the induced genetic correlation between founding partners."""
         return self.rho_y * self.V_A / self.V_P
 
     @property
     def mu(self) -> sp.Expr:
-        """The co-path coefficient. NOT the correlation -- see :class:`pathmgr.CoPath`."""
+        """The founding co-path's coefficient. NOT the correlation -- see :class:`pathmgr.CoPath`."""
         return self.rho_y / self.V_P
 
     # -- node names --------------------------------------------------------------------
@@ -141,14 +175,55 @@ class AlleleMotif:
 
     @property
     def individuals(self) -> tuple[str, ...]:
-        return self.founders + self.children
+        """Every individual, founders first, in generation order."""
+        return tuple(sorted(self.generation, key=lambda w: self.generation[w]))
+
+    def individuals_at(self, t: int) -> tuple[str, ...]:
+        """The individuals of generation ``t``."""
+        return tuple(w for w in self.individuals if self.generation[w] == t)
+
+    def segregation_variance(self, who: str, origin: str, k: int) -> sp.Expr:
+        """The variance the model gives ``who``'s segregation residual at ``origin``, variant ``k``."""
+        return self.model.cov_value(self.s(who, origin, k), self.s(who, origin, k))
 
     def describe(self) -> str:
+        gens = f", {self.n_generations} generations of offspring" if self.n_generations > 1 else ""
         return (
-            f"AlleleMotif: {self.n_variants} variant(s), founders {self.founders}, "
-            f"children {self.children}, {len(self.model.names)} nodes, "
-            f"{len(self.model.copaths)} co-path"
+            f"AlleleMotif: {self.n_variants} variant(s), {self.alleles} alleles, founders "
+            f"{self.founders}, children {self.children}{gens}, {len(self.model.names)} nodes, "
+            f"{len(self.model.copaths)} co-path(s)"
         )
+
+
+def _pedigree(n_generations: int, n_children: int):
+    """The motif's pedigree: a binary tree of couples ending in one couple and its children.
+
+    The last couple is ``m`` and ``p``. Above it every parent is named by appending ``m`` or
+    ``p`` to the child's name (``mm`` is ``m``'s mother, ``mp`` her father), so with one
+    generation the founders are ``m`` and ``p`` themselves.
+    """
+    generation: dict[str, int] = {}
+    parents: dict[str, tuple[str, str]] = {}
+
+    def place(who: str, t: int) -> None:
+        if t > 0:
+            mother, father = who + "m", who + "p"
+            parents[who] = (mother, father)
+            place(mother, t - 1)
+            place(father, t - 1)
+        generation[who] = t
+
+    place("m", n_generations - 1)
+    place("p", n_generations - 1)
+    children = tuple(f"o{i + 1}" for i in range(n_children)) if n_children > 1 else ("o",)
+    for child in children:
+        generation[child] = n_generations
+        parents[child] = ("m", "p")
+    order = sorted(generation, key=lambda w: (generation[w], len(w), w))
+    generation = {w: generation[w] for w in order}
+    couples = tuple(dict.fromkeys(parents[w] for w in order if w in parents))
+    founders = tuple(w for w in order if generation[w] == 0)
+    return generation, parents, couples, founders, children
 
 
 def allele_motif(
@@ -158,15 +233,26 @@ def allele_motif(
     rho_y="rho_y",
     V_E="V_E",
     name: str | None = None,
+    *,
+    alleles: str = "standardized",
+    n_generations: int = 1,
 ) -> AlleleMotif:
-    """Build the allele-level motif: two founders assorting on ``y``, plus ``n_children``.
+    """Build the allele-level motif: founders assorting on ``y``, and their descendants.
 
     ``effects`` may be a sequence of symbols/expressions/numbers, one per variant; by default
-    they are the symbols ``beta_0 ... beta_{M-1}``.
+    they are the symbols ``beta_0 ... beta_{M-1}``. ``alleles`` is the scale of the alleles:
+    ``"standardized"`` (each founder allele has variance 1/2) or ``"unstandardized"`` (centered
+    alleles of variance ``p_k q_k``, the symbols ``p_0, q_0, ...``, with ``q_k = 1 - p_k``
+    recorded as a side relation). ``n_generations`` is how many generations of offspring follow
+    the founders: with 1, two founders ``m`` and ``p`` and their ``n_children`` children; with
+    more, a binary tree of assortatively mated couples (see :func:`_pedigree`) ending in the
+    couple ``m``, ``p`` and their children.
 
-    Everything about the assortment beyond the single co-path between the founders' phenotypes is
-    **derived, not specified**: no allele covariance, no genetic correlation between the partners,
-    and no linkage disequilibrium is written into the model. All exogenous covariances are zero.
+    Everything about the assortment beyond one co-path between each couple's phenotypes is
+    **derived, not specified**: no allele covariance, no genetic correlation between the
+    partners, and no linkage disequilibrium is written into the model. All exogenous covariances
+    are zero. Each segregation residual's variance is read off the model as
+    ``E[(z_mat - z_pat)^2] / 4`` of the transmitting parent (see the module docstring).
 
     >>> motif = allele_motif(n_variants=1)
     >>> len(motif.model.copaths)
@@ -178,11 +264,15 @@ def allele_motif(
         raise ValueError(f"need at least one variant, got {n_variants}")
     if n_children < 1:
         raise ValueError(f"need at least one child, got {n_children}")
+    if n_generations < 1:
+        raise ValueError(f"need at least one generation of offspring, got {n_generations}")
+    if alleles not in ALLELE_SCALES:
+        raise ValueError(f"alleles must be one of {ALLELE_SCALES}, got {alleles!r}")
 
-    model = Model(
-        name or f"allele motif ({n_variants} variant(s), {n_children} child(ren))",
-        units=Units.unstandardized(),
-    )
+    label = f"allele motif ({n_variants} variant(s), {n_children} child(ren)"
+    if n_generations > 1:
+        label += f", {n_generations} generations"
+    model = Model(name or label + ")", units=Units.unstandardized())
     model.declare("V_E", positive=True)
     if effects is None:
         effects = [model.declare(f"beta_{k}", real=True) for k in range(n_variants)]
@@ -192,9 +282,15 @@ def allele_motif(
             raise ValueError(
                 f"got {len(effects)} effects for {n_variants} variants; they must match"
             )
+    if alleles == "unstandardized":
+        p = tuple(model.declare(f"p_{k}", positive=True) for k in range(n_variants))
+        q = tuple(model.declare(f"q_{k}", positive=True) for k in range(n_variants))
+        variances = tuple(pk * qk for pk, qk in zip(p, q))
+    else:
+        p = q = ()
+        variances = tuple(sp.Rational(1, 2) for _ in range(n_variants))
 
-    founders = ("m", "p")
-    children = tuple(f"o{i + 1}" for i in range(n_children)) if n_children > 1 else ("o",)
+    generation, parents, couples, founders, children = _pedigree(n_generations, n_children)
     motif = AlleleMotif(
         model=model,
         betas=tuple(effects),
@@ -202,10 +298,16 @@ def allele_motif(
         V_E=model.expr(V_E),
         founders=founders,
         children=children,
+        alleles=alleles,
+        p=p,
+        q=q,
+        allele_variances=variances,
+        parents=parents,
+        generation=generation,
+        couples=couples,
     )
 
     half = sp.Rational(1, 2)
-    quarter = sp.Rational(1, 4)
 
     def add_individual(who: str) -> None:
         """Phenotype layer: y = g + e, g = sum_k beta_k x_k, x_k = z_mat_k + z_pat_k."""
@@ -227,38 +329,63 @@ def allele_motif(
                 )
                 model.add_path(motif.z(who, origin, k), motif.x(who, k), 1)
 
+    def mate(t: int) -> None:
+        """The co-path of every couple of generation ``t``: the only cross-couple statements."""
+        for mother, father in couples:
+            if generation[mother] != t:
+                continue
+            process = "founding couple" if n_generations == 1 else f"couple {mother} x {father}"
+            if t == 0:
+                # founders' variances are the base population's, so mu is exact as written
+                model.add_copath(motif.y(mother), motif.y(father), motif.mu, process=process)
+            else:
+                # a later couple's variances have grown; the engines derive mu from them
+                model.add_copath(motif.y(mother), motif.y(father), process=process,
+                                 correlation=motif.rho_y)
+
     for who in founders:
         add_individual(who)
-        for k in range(n_variants):
+        for k, a in enumerate(variances):
             for origin in ("mat", "pat"):
-                # 1/2 each, so a founder's diploid genotype has variance 1 in the base
-                # population and the two alleles are uncorrelated (Hardy-Weinberg)
-                model.add_variance(motif.z(who, origin, k), half)
+                # uncorrelated alleles of one variance each (Hardy-Weinberg, linkage equilibrium):
+                # a founder's genotype has variance 2 p_k q_k, or 1 standardized
+                model.add_variance(motif.z(who, origin, k), a)
+    mate(0)
 
-    maternal, paternal = founders
-    for child in children:
-        add_individual(child)
-        for k in range(n_variants):
-            # the child's maternal allele comes from BOTH of the maternal's alleles at 1/2 each,
-            # plus genuine meiotic randomness; likewise the paternal one from the paternal
-            for origin, parent in (("mat", maternal), ("pat", paternal)):
-                model.add_var(
-                    motif.s(child, origin, k),
-                    latent=True,
-                    label=f"$s^{{({origin[0]})}}_{{{child},{k}}}$",
-                )
-                model.add_variance(motif.s(child, origin, k), quarter)
-                model.add_path(motif.s(child, origin, k), motif.z(child, origin, k), 1)
-                for parent_origin in ("mat", "pat"):
-                    model.add_path(
-                        motif.z(parent, parent_origin, k),
-                        motif.z(child, origin, k),
-                        half,
+    for t in range(1, n_generations + 1):
+        # the transmitting parents' allele (co)variances, with every earlier mating in place
+        engine = RAMEngine(model)
+        seg: dict[tuple[str, int], sp.Expr] = {}
+        for who in (w for w in generation if generation[w] == t - 1):
+            for k in range(n_variants):
+                zm, zp = motif.z(who, "mat", k), motif.z(who, "pat", k)
+                # Var(s) = E[(T - 1/2)^2] E[(z_mat - z_pat)^2] = (Var z_mat + Var z_pat - 2 Cov) / 4
+                spread = engine.var(zm) + engine.var(zp) - 2 * engine.cov(zm, zp)
+                seg[who, k] = sp.factor(sp.cancel(spread / 4))
+        for child in (w for w in generation if generation[w] == t):
+            add_individual(child)
+            for k in range(n_variants):
+                # the child's maternal allele comes from BOTH of the mother's alleles at 1/2 each,
+                # plus genuine meiotic randomness; likewise the paternal one from the father
+                for origin, parent in zip(("mat", "pat"), parents[child]):
+                    model.add_var(
+                        motif.s(child, origin, k),
+                        latent=True,
+                        label=f"$s^{{({origin[0]})}}_{{{child},{k}}}$",
                     )
+                    model.add_variance(motif.s(child, origin, k), seg[parent, k])
+                    model.add_path(motif.s(child, origin, k), motif.z(child, origin, k), 1)
+                    for parent_origin in ("mat", "pat"):
+                        model.add_path(
+                            motif.z(parent, parent_origin, k),
+                            motif.z(child, origin, k),
+                            half,
+                        )
+        if t < n_generations:
+            mate(t)
 
-    # THE ONLY cross-couple link. Everything else about the assortment is derived.
-    model.add_copath(motif.y(maternal), motif.y(paternal), motif.mu, process="founding couple")
-
+    for pk, qk in zip(p, q):
+        model.assume(qk, 1 - pk)   # biallelic: q_k is shorthand, kept for the document's notation
     model.assume("V_A", motif.V_A)
     model.assume("V_P", motif.V_P)
     model.assume("rho_g", motif.rho_g)

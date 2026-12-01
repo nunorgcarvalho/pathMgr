@@ -312,6 +312,7 @@ def _imported_models() -> dict[str, pm.Model]:
         # the allele-level motif (task-20260804-173344); M=1 keeps the agreement sweep quick
         "allele motif M=1": allele_motif(n_variants=1).model,
         "allele motif M=2 two children": allele_motif(n_variants=2, n_children=2).model,
+        "allele motif M=1 unstandardized": allele_motif(n_variants=1, alleles="unstandardized").model,
         # the unrolled pedigree (task-20260804-151350); depth 1 keeps the sweep quick
         "AM pedigree depth 1": g_level_model(am_pedigree(1)).model,
         "AM pedigree half-sibs": g_level_model(am_pedigree(1, half_sib_at=0)).model,
