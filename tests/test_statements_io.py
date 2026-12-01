@@ -48,7 +48,7 @@ def test_tree_equals_hand_built():
 def test_resolver_uses_model_symbols():
     VA = sp.Symbol("V_A", positive=True)
     c = load_plan(FIX).claim("eq:rhog-t")
-    e = to_sympy(c.rhs, symbol=lambda n, i: VA if n == "V_A" else sp.Symbol(n))
+    e = to_sympy(c.rhs, symbol=lambda n, i, r, tr: VA if n == "V_A" else sp.Symbol(n))
     assert VA in e.free_symbols
 
 
@@ -105,3 +105,19 @@ def test_design_example_record_parses():
     r = CheckResult.from_dict(ex)
     out = r.to_dict()
     assert {k: v for k, v in ex.items() if v not in ([], {})} == out
+
+
+def test_c2_extensions():
+    j = {"type": "sym", "name": "y", "role": "j", "trait": "edu"}
+    assert to_sympy(j) == sp.Symbol("edu.y@j")
+    assert to_sympy({"type": "op", "op": "abs", "args": [{"type": "num", "value": -2}]}) == 2
+    with pytest.raises(Unsupported):
+        to_sympy({"type": "op", "op": "lt", "args": [j, j]})
+    with pytest.raises(Unsupported):
+        to_sympy({"type": "call", "name": "rank_one_fit", "args": []})
+    st = {"type": "stat", "stat": "mean", "args": [j], "given": [j], "options": {"where": {"type": "op", "op": "lt", "args": []}}}
+    seen = {}
+    to_sympy(st, stat=lambda k, a, o: seen.update(o=o) or sp.Integer(0))
+    assert seen["o"]["given"] == [sp.Symbol("edu.y@j")] and seen["o"]["where"]["op"] == "lt"
+    assert to_sympy({"type": "call", "name": "f", "args": [{"type": "num", "value": 1}]},
+                    call=lambda n, a, o: sp.Function(n)(*a)) == sp.Function("f")(1)
