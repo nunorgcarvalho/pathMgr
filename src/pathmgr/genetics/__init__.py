@@ -13,6 +13,7 @@ this package imports from :mod:`pathmgr.core`, never the reverse, and no genetic
   compiled-plan reader and expression-tree-to-sympy conversion (integration with psgs)
 - :mod:`.relation_pedigrees`, :mod:`.path_model` -- a canonical small pedigree per psgs relation
   name, and the builder from a ``path_model`` scenario spec to one of the models above
+- :mod:`.statements` -- verdicts on a compiled plan's symbolic claims (``python -m pathmgr check``)
 """
 
 from .alleles import AlleleMotif, allele_motif
