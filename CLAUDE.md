@@ -83,6 +83,7 @@ tests/
   test_am_spec_spike.py       AM unit vs. the writeup's boxed results
   test_copath.py              co-paths: Sunde's rules, the allele-level decisive test
   test_alleles.py             the allele motif and its validation table
+  test_alleles_unstandardized.py   the motif on the document's p_k q_k scale, two generations deep
   test_pedigree.py            the unroller; pins generation indexing at low t
   test_am_dynamics.py         trajectories, equilibrium, convergence; tested at V_P(0) != 1
   test_relative_covariance_section1.py   Section 1 derived by the engine
@@ -667,7 +668,23 @@ from pathmgr.genetics import allele_motif
 motif = allele_motif(n_variants=2, n_children=2)
 motif.z("m", "mat", 0)    # the allele m inherited FROM THEIR MOTHER at variant 0
 motif.x("o", 0)           # the child's diploid genotype at variant 0
+doc = allele_motif(n_variants=2, alleles="unstandardized", n_generations=2)
+doc.p, doc.q              # (p_0, p_1), (q_0, q_1): alleles of variance p_k q_k, the document's scale
+doc.generation            # {"mm": 0, "mp": 0, "pm": 0, "pp": 0, "m": 1, "p": 1, "o": 2}
 ```
+
+**Two scales.** `alleles="unstandardized"` is the writeup's: centered alleles of variance `p_k q_k`,
+`V_A0 = sum_k 2 p_k q_k beta_k^2`, with `q_k = 1 - p_k` recorded by `assume` and not substituted.
+`alleles="standardized"` (the Python default, kept for the figures and the older tests) gives each
+founder allele variance 1/2, i.e. the same motif at `p_k q_k = 1/2`. A `path_model` spec defaults to
+the document's scale (design section 7) and builds the standardized form only when it asks; on a
+standardized model the adapter refuses the variance or covariance of alleles, never reading
+`2 p_k q_k` as 1, but reads their correlation, which is scale-free.
+
+**Deeper motifs.** `n_generations` builds a binary tree of assortatively mated couples (each person's
+parents are their name plus `m`/`p`), ending in the couple `m`, `p` and their children. Later
+couples' co-paths are declared by correlation. Compare its expressions with `sp.cancel`: they run to
+thousands of operations, and `simplify` or `RAMEngine.corr` will not finish.
 
 Alleles are indexed by **parental origin, not by transmission**. "Transmitted" is defined relative
 to a chosen descendant, so it is not a property of an individual and cannot be carried up a
@@ -691,13 +708,15 @@ Two results worth knowing:
   legitimate*.
 
 **Segregation residuals are not optional.** The child's genotype is not determined by the parents'
-— only its conditional distribution is. `Var(x_parent/2) = 1/4` but the child's allele needs
-variance `1/2`, and the gap is meiosis. Omit them and you have written down blending inheritance,
+— only its conditional distribution is. Omit them and you have written down blending inheritance,
 which halves `V_A` every generation (there is a test that does exactly this and checks it halves).
-`Var(s) = 1/4` holds **only while the transmitting parent's two alleles are uncorrelated** — true
-for founders, so this motif is exact, but the offspring acquire
-`c = beta_k^2 rho_y/(4 V_P)`, so a third generation needs `1/4 - c/2`. That is where it first bites
-for the pedigree unroller.
+**Their variance is read off the model, never written as a constant**: the builder computes
+`(Var z_mat + Var z_pat - 2 Cov)/4` of the transmitting parent with the engine, which is the
+writeup's eq:seg-var-allele, `(p_k q_k - D_k/k)/2`. Founders have `D = 0` (so `p_k q_k / 2`, or
+`1/4` standardized), but their children acquire `D^(1)_k/k = p_k^2 q_k^2 beta_k^2 rho_y / V_Y0`, so a
+grandchild's residual is smaller, while its allele keeps variance `p_k q_k` (Constant-freq comes
+back out). Summed over variants the shortfall, `sum_k beta_k^4 p_k^2 q_k^2 rho_y / V_Y0`, is exactly
+what the g-level unroller drops by holding `V_K` constant; a test pins it at generation 2.
 
 See [docs/scale_alleles.md](docs/scale_alleles.md): comfortable to M = 12, but **M = 2 is the
 right size to work at** — every result is visible there and the expressions stay readable.

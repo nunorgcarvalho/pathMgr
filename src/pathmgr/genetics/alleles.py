@@ -1,7 +1,8 @@
 """The allele-level transmission motif: per-variant alleles, Mendelian transmission, segregation.
 
-One randomly mating base generation and one offspring generation. No equilibrium, no deep
-pedigree -- this is the level at which the interesting facts about assortative mating become
+A base generation of founders (offspring of random mating) that mate assortatively, and their
+descendants: by default one offspring generation, or ``n_generations`` of assortatively mated
+couples. No equilibrium -- this is the level at which the interesting facts about assortative mating become
 visible, and it is the sharpest available test of the co-path, because here the co-path's whole
 job is to reach the *causes* of the matched phenotypes and every allele covariance must come out
 **without being specified by hand**.
@@ -22,41 +23,57 @@ designs -- which are out of scope here.)
 
 Both of the maternal's alleles feed the child's maternal allele with coefficient **1/2**, not
 ``sqrt(1/2)``: these are regression coefficients and ``E[child's allele | maternal] = (A + B)/2``.
-Because every allele node carries the same variance the standardized coefficient is also 1/2, so
-there is no ambiguity.
+Because every allele of one variant carries the same variance the standardized coefficient is
+also 1/2, so there is no ambiguity.
+
+The scale of the alleles
+------------------------
+``alleles="unstandardized"`` is the document's scale (``relative_covariance.tex``): centered
+alleles of variance ``p_k q_k``, effects per allele, ``V_A0 = sum_k 2 p_k q_k beta_k^2``. The
+symbols are ``p_0, q_0, ...`` (0-based like ``beta_0``; the path-model adapter maps the document's
+1-based sites onto them), with ``q_k = 1 - p_k`` recorded as a side relation and not substituted,
+so results read as the document writes them. ``alleles="standardized"`` gives every founder allele
+variance 1/2 (a genotype variance 1), which is the unstandardized motif at ``p_k q_k = 1/2`` and is
+what the figures and the older validation tests use; it is the Python default, while a
+``path_model`` spec defaults to the document's scale and builds the standardized form only when it
+asks for it. Nothing else differs: one co-path per couple, coefficients 1/2, and the segregation
+variance below.
 
 Why the segregation residual exists
 -----------------------------------
 It looks like it appears from nowhere, so: the child's genotype is **not determined** by the
 parents' genotypes -- only its conditional distribution is. Meiosis is genuine new randomness.
-``Var(z_mat_parent / 2 + z_pat_parent / 2) = 1/4``, but the child's allele must have variance
-``1/2``, and the gap is ``E[Var(allele | parent)] = E[(A - B)^2] / 4 = 1/4``. Omit it and you have
-written down *blending inheritance*, which halves the genetic variance every generation. Weighted
-by effects, these residuals are exactly the recombination variance
-``V_K = sum_k beta_k^2 / 2 = V_A(0) / 2``.
+With the transmitting parent's alleles ``A`` and ``B`` of variance ``a_k`` (``p_k q_k``, or 1/2
+standardized), ``Var(A/2 + B/2) = (a_k + D)/2`` with ``D = Cov[A, B]``, but the child's allele must
+keep variance ``a_k``, and the gap is ``E[(T - 1/2)^2] E[(A - B)^2] = (a_k - D)/2`` -- the
+document's eq:seg-var-allele, ``(p_k q_k - D_k/k)/2``. Omit it and you have written down *blending
+inheritance*, which halves the genetic variance every generation. Weighted by effects, the
+founders' children's residuals are exactly the recombination variance ``V_K = V_A(0) / 2``.
 
-Two caveats, recorded rather than fixed
----------------------------------------
-**The segregation variance is 1/4 only while the transmitting parent's two alleles are
-uncorrelated.** In general it is ``1/4 - c/2`` with ``c = Cov[z_mat, z_pat]`` in that parent,
-because the predictable part ``Var(x/2) = (1 + 2c)/4`` grows and the residual shrinks. Founders
-have ``c = 0``, so **this motif is exact**. But the offspring generation acquires
-``c = beta_k^2 rho_y / (4 V_P)``, so a *third* generation would need ``1/4 - beta_k^2 rho_y/(8 V_P)``.
-Weighted by effects that is ``O(rho_y V_A^2 / M)`` -- the same negligible order as the per-variant
-inflation below -- which is why the aggregate ``V_K`` is treated as constant. This is where it
-would first bite for the pedigree unroller (task-20260804-151350).
+**The residual's variance is read off the model, never written as a constant.** The builder
+computes ``(Var A + Var B - 2 Cov[A, B]) / 4`` for each transmitting parent with the engine, with
+every earlier mating in place. Founders have ``D = 0``, giving ``a_k / 2``; their children acquire
+``D^(1)_k/k = Cov[x_mk, x_pk] / 4 = a_k^2 beta_k^2 rho_y / V_Y0`` (``beta_k^2 rho_y / (4 V_P)``
+standardized), so a grandchild's residual has the smaller variance ``(a_k - D^(1)_k/k) / 2``, and
+the grandchild's allele still has variance ``a_k`` -- Constant-freq comes back out of the model
+rather than going in. Weighted by effects the shortfall is ``sum_k beta_k^4 a_k^2 rho_y / V_Y0``,
+of order ``1/M`` of ``V_A``: exactly what the g-level unroller drops by holding ``V_K`` constant
+(``tests/test_alleles_unstandardized.py`` pins it at generation 2).
 
 **The segregation residual is uncorrelated with, but not independent of, the parental alleles**:
 ``Var(s | A, B) = (A - B)^2 / 4``. Uncorrelatedness is all a linear path model needs, so every
 covariance here is exact -- but it is not a homoscedastic Gaussian residual, which matters to
 anyone later simulating from this model rather than reading covariances off it.
 
-Scale
------
+Size
+----
 Node count grows as ``2M + 1`` per individual per variant plus segregation residuals, so keep
 ``M`` small: ``M = 2`` shows everything including the cross-variant results, and ``M = 3``
-matches the coordinator's oracle. See ``docs/scale_alleles.md`` for the measured limit. The
-aggregate results come from the ``g``-level model; this motif is not meant to scale.
+matches the coordinator's oracle. See ``docs/scale_alleles.md`` for the measured limit. With
+``n_generations = 2`` there are seven individuals and three co-paths and the expressions run to
+thousands of operations: compare them with ``sp.cancel``, since ``simplify`` and
+``RAMEngine.corr`` do not finish in reasonable time. The aggregate results come from the
+``g``-level model; this motif is not meant to scale.
 """
 
 from __future__ import annotations
